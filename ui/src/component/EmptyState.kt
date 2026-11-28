@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -42,7 +41,6 @@ enum class EmptyScene { Inbox, Search, Done, Offline }
 fun OfflineEmptyState(
     modifier: Modifier = Modifier,
     verticalBias: Float = -0.1f,
-    onRetry: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     EmptyState(
@@ -51,9 +49,6 @@ fun OfflineEmptyState(
         description = strings.Repository.NetworkFailed,
         modifier = modifier,
         verticalBias = verticalBias,
-        action = onRetry?.let { retry ->
-            { TextButton(onClick = retry) { Text(strings.Common.Retry) } }
-        },
     )
 }
 

@@ -157,15 +157,15 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
             )
         },
     ) {
-        if (state.failure != null)
+        if (state.result == null && state.failure != null)
             item(key = "release-detail-error") {
-                if (state.result == null && state.failure?.isEmptyStateNetworkFailure() == true) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::retry)
-                } else GlasmioGroupedList {
-                    GlasmioListRow(
+                if (state.failure?.isEmptyStateNetworkFailure() == true) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight())
+                } else {
+                    EmptyState(
+                        scene = EmptyScene.Inbox,
                         title = strings.Release.LoadFailed,
-                        detail = strings.Common.Retry,
-                        onClick = viewModel::retry,
+                        modifier = Modifier.fillParentMaxHeight(),
                     )
                 }
             }
@@ -222,18 +222,6 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
             }
         }
         if (detail != null && assets != null && assetSlots != null) {
-            if (assetsRevalidation is RevalidationState.Failed && version != null) {
-                item(key = "release-assets-sync-failed:${version.id}") {
-                    GlasmioGroupedList {
-                        GlasmioListRow(
-                            title = strings.Common.CacheSyncFailed,
-                            detail = strings.Common.Retry,
-                            showDisclosure = false,
-                            onClick = { viewModel.retryAssetsRevalidation(version.id) },
-                        )
-                    }
-                }
-            }
             releaseDownloads(
                 detail,
                 assets,

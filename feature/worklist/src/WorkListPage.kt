@@ -106,16 +106,6 @@ fun WorkListPage(
                     },
                     emptyScene = if (filtered) EmptyScene.Search else EmptyScene.Inbox,
                 )
-                if (optionsFailed) {
-                    item(key = "work-list-options-retry") {
-                        GlasmioGroupedList {
-                            GlasmioListRow(
-                                title = LocalAppStrings.current.Common.Retry,
-                                onClick = viewModel::retryFilterOptions,
-                            )
-                        }
-                    }
-                }
                 pageSearchClearance(searching)
             }
             androidx.compose.runtime.LaunchedEffect(host, viewModel) {

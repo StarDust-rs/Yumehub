@@ -29,9 +29,9 @@ import moe.yumeyuka.yumehub.data.api.dto.UserDto
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingContent
-import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
@@ -125,18 +125,21 @@ fun ExplorePage(
         ) {
             item(key = "explore-activity-spacing") { Spacer(Modifier.height(12.dp)) }
             val coldFailure = (events.loadState.refresh as? LoadState.Error)?.error
-            val scene = when {
-                slots.snapshot.isNotEmpty() -> null
-                !slots.isEmptyResult && coldFailure?.isEmptyStateNetworkFailure() == true -> EmptyScene.Offline
-                options == null -> if (settingsFailed) EmptyScene.Inbox else null
-                filters.isEmpty() || slots.isEmptyResult || coldFailure != null ->
-                    if (filters.size < FeedFilter.entries.size) EmptyScene.Search else EmptyScene.Inbox
-                else -> null
-            }
+            val scene =
+                when {
+                    slots.snapshot.isNotEmpty() -> null
+                    !slots.isEmptyResult && coldFailure?.isEmptyStateNetworkFailure() == true ->
+                        EmptyScene.Offline
+                    options == null -> if (settingsFailed) EmptyScene.Inbox else null
+                    filters.isEmpty() || slots.isEmptyResult || coldFailure != null ->
+                        if (filters.size < FeedFilter.entries.size) EmptyScene.Search
+                        else EmptyScene.Inbox
+                    else -> null
+                }
             if (scene != null) {
                 item(key = "explore-feed-empty") {
                     if (scene == EmptyScene.Offline) {
-                        OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = events::retry)
+                        OfflineEmptyState(Modifier.fillParentMaxHeight())
                     } else {
                         EmptyState(
                             scene = scene,

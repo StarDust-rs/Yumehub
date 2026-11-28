@@ -16,12 +16,13 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.data.api.dto.PullRequestFileDto
 import moe.yumeyuka.yumehub.data.repository.RepositoryActivityEntry
-import moe.yumeyuka.yumehub.data.repository.RevalidationState
 import moe.yumeyuka.yumehub.data.repository.ThreadWindowState
 import moe.yumeyuka.yumehub.data.repository.WorkTimelineEntry
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.DiffExpansions
 import moe.yumeyuka.yumehub.ui.component.DiffFileCard
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
 import moe.yumeyuka.yumehub.ui.component.MutationRecoveryRow
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
@@ -43,7 +44,6 @@ internal fun LazyListScope.CollaborationDetailScreen(
     state: CollaborationDetailUiState,
     entries: LazyPagingItems<CollaborationEntry>?,
     entrySlots: PagingSlots<CollaborationEntry>?,
-    validation: RevalidationState.Failed?,
     timeline: ThreadWindowState<WorkTimelineEntry>?,
     activityGroups: List<List<WorkTimelineEntry>>,
     viewModel: CollaborationDetailViewModel,
@@ -55,21 +55,19 @@ internal fun LazyListScope.CollaborationDetailScreen(
     onStatus: (WorkStatusPanel) -> Unit,
 ) {
     val entry = state.item
-    if (state.error != null) {
+    if (entry == null && state.error != null) {
         item(key = "work-detail-error") {
             if (state.coldFailure?.isEmptyStateNetworkFailure() == true) {
-                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::retryDetail)
-                return@item
-            }
-            GlasmioGroupedList {
-                GlasmioListRow(
+                OfflineEmptyState(Modifier.fillParentMaxHeight())
+            } else {
+                EmptyState(
+                    scene = EmptyScene.Inbox,
                     title = state.error,
-                    detail = LocalAppStrings.current.Common.Retry,
-                    onClick = viewModel::retryDetail,
+                    modifier = Modifier.fillParentMaxHeight(),
                 )
             }
         }
-        if (entry == null) return
+        return
     }
     if (state.submitting)
         item(key = "collaboration-submission-progress") {
@@ -174,41 +172,33 @@ internal fun LazyListScope.CollaborationDetailScreen(
     if (entrySlots == null || entries == null) return
     val headSha = entry.head?.sha
     val refreshError = (entries.loadState.refresh as? LoadState.Error)?.error
-    if (
-        entries.loadState.refresh is LoadState.Error || entries.loadState.append is LoadState.Error
-    ) {
+    if (entrySlots.snapshot.isEmpty() && !entrySlots.isEmptyResult && refreshError != null) {
         item(key = "work-section-retry:${state.section}") {
-            if (
-                entrySlots.snapshot.isEmpty() && !entrySlots.isEmptyResult &&
-                    refreshError?.isEmptyStateNetworkFailure() == true
-            ) {
-                OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f), onRetry = entries::retry)
-                return@item
-            }
-            GlasmioListRow(
-                title = LocalAppStrings.current.Common.Retry,
-                onClick = entries::retry,
-            )
-        }
-    }
-    if (validation != null) {
-        item(key = "work-section-sync-failed:${state.section.name}") {
-            val common = LocalAppStrings.current.Common
-            GlasmioGroupedList {
-                GlasmioListRow(
-                    title = common.CacheSyncFailed,
-                    detail = common.Retry,
-                    showDisclosure = false,
-                    onClick = { viewModel.retryEntriesRevalidation(state.section, headSha) },
+            if (refreshError.isEmptyStateNetworkFailure()) {
+                OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f))
+            } else {
+                EmptyState(
+                    scene = EmptyScene.Inbox,
+                    title = LocalAppStrings.current.WorkDetail.LoadFailed,
+                    modifier = Modifier.fillParentMaxHeight(0.65f),
                 )
             }
         }
+        return
     }
     if (state.section == CollaborationSection.Files) {
         pagingItems(entrySlots, contentType = "work-${state.section}", reading = true) { item
             ->
             val file = item as? CollaborationEntry.File
             if (file == null || file.headSha == headSha) FileEntry(file?.value, state, expansions)
+        }
+        if (entries.loadState.append is LoadState.Error && entrySlots.snapshot.isNotEmpty()) {
+            item(key = "work-section-retry:${state.section}") {
+                GlasmioListRow(
+                    title = LocalAppStrings.current.Common.Retry,
+                    onClick = entries::retry,
+                )
+            }
         }
         return
     }
@@ -258,6 +248,14 @@ internal fun LazyListScope.CollaborationDetailScreen(
                     )
                 }
             }
+        }
+    }
+    if (entries.loadState.append is LoadState.Error && entrySlots.snapshot.isNotEmpty()) {
+        item(key = "work-section-retry:${state.section}") {
+            GlasmioListRow(
+                title = LocalAppStrings.current.Common.Retry,
+                onClick = entries::retry,
+            )
         }
     }
 }

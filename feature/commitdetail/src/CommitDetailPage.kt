@@ -106,27 +106,30 @@ fun CommitDetailPage(route: CommitDetailRoute, account: String) {
     ) {
         if (state.failed) {
             val sections = listOfNotNull(files, parents, pullRequests)
-            val offline =
-                readyDetail == null && state.failure?.isEmptyStateNetworkFailure() == true &&
-                    sections.all { rows ->
-                        val refresh = rows.pages.loadState.refresh as? LoadState.Error
-                        rows.slots.snapshot.isEmpty() && !rows.slots.isEmptyResult &&
+            val emptySections =
+                sections.all { rows ->
+                    rows.slots.snapshot.isEmpty() && !rows.slots.isEmptyResult
+                }
+            if (readyDetail == null && emptySections) {
+                val offline =
+                    state.failure?.isEmptyStateNetworkFailure() == true &&
+                        sections.all { rows ->
+                            val refresh = rows.pages.loadState.refresh as? LoadState.Error
                             rows.sync !is RevalidationState.Failed &&
-                            (refresh == null || refresh.error.isEmptyStateNetworkFailure())
-                    }
-            if (offline) {
-                item(key = "commit-detail-offline") {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight()) {
-                        if (host.navigationEnabled) {
-                            viewModel.load()
-                            sections.forEach { it.pages.retry() }
+                                (refresh == null || refresh.error.isEmptyStateNetworkFailure())
                         }
+                item(key = "commit-detail-offline") {
+                    if (offline) {
+                        OfflineEmptyState(Modifier.fillParentMaxHeight())
+                    } else {
+                        EmptyState(
+                            scene = EmptyScene.Inbox,
+                            title = strings.Activity.LoadFailed,
+                            modifier = Modifier.fillParentMaxHeight(),
+                        )
                     }
                 }
                 return@AppPage
-            }
-            item(key = "commit-detail-error") {
-                CommitStatusRow(strings.Activity.LoadFailed, viewModel::load)
             }
         }
         if (!information) {
@@ -166,7 +169,7 @@ fun CommitDetailPage(route: CommitDetailRoute, account: String) {
                     ->
                     DiffFileCard(file, expansions, Modifier.fillMaxWidth())
                 }
-                commitPageStatus(files, strings)
+                commitPageStatus(files, strings, showEmptyFailure = true)
             } else if (!state.failed) {
                 readingItem(key = "commit-files-pending") { DiffFileCard(null, expansions) }
             }
@@ -383,20 +386,28 @@ private fun <T : Any> CommitSource<T>.collectRows(id: (T) -> String): CommitRows
     return CommitRows(this, items, slots, sync)
 }
 
-private fun LazyListScope.commitPageStatus(rows: CommitRows<*>, strings: AppStrings) {
+private fun LazyListScope.commitPageStatus(
+    rows: CommitRows<*>,
+    strings: AppStrings,
+    showEmptyFailure: Boolean = false,
+) {
     val loads = rows.pages.loadState
-    if (
-        loads.refresh is LoadState.Error ||
-            loads.append is LoadState.Error ||
-            loads.prepend is LoadState.Error
-    ) {
+    val refreshError = (loads.refresh as? LoadState.Error)?.error
+    if (showEmptyFailure && refreshError != null && rows.slots.snapshot.isEmpty() && !rows.slots.isEmptyResult) {
+        item(key = "${rows.source.key}:empty-error") {
+            if (refreshError.isEmptyStateNetworkFailure()) {
+                OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f))
+            } else {
+                EmptyState(
+                    scene = EmptyScene.Inbox,
+                    title = strings.Activity.LoadFailed,
+                    modifier = Modifier.fillParentMaxHeight(0.65f),
+                )
+            }
+        }
+    } else if (loads.append is LoadState.Error || loads.prepend is LoadState.Error) {
         item(key = "${rows.source.key}:error") {
             CommitStatusRow(strings.Activity.LoadFailed, rows.pages::retry)
-        }
-    }
-    if (rows.sync is RevalidationState.Failed) {
-        item(key = "${rows.source.key}:sync-error") {
-            CommitStatusRow(strings.Common.CacheSyncFailed, rows.source.retryRevalidation)
         }
     }
 }

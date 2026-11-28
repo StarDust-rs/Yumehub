@@ -54,7 +54,6 @@ fun ProfilePage(
         ProfileAccountContent(
             state = state,
             strings = strings.Profile,
-            onRetryProfile = viewModel::refresh,
             onEditStatus = viewModel::openStatusEditor,
             onOpenSettings = onOpenSettings,
             onOpenFollowing = onOpenFollowing,

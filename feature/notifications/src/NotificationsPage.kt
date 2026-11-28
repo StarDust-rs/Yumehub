@@ -252,7 +252,6 @@ fun NotificationsPage(
             },
             onThreadActions = { threadActions = it },
             onRetryAction = viewModel::retryAction,
-            onRetryLoad = viewModel::revalidate,
             onRetryWindow = viewModel::retryWindow,
             retryLabel = common.Retry,
             onToggleSelection = viewModel::toggleSelection,

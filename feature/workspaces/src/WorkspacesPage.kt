@@ -38,7 +38,6 @@ import io.github.yumeyucca.lucide.Folder
 import io.github.yumeyucca.lucide.FolderGit
 import io.github.yumeyucca.lucide.FolderGit2
 import io.github.yumeyucca.lucide.Lucide
-import io.github.yumeyucca.lucide.RefreshCw
 import java.time.Duration
 import java.time.Instant
 import moe.yumeyuka.yumehub.data.cache.DataDomain
@@ -141,13 +140,7 @@ fun WorkspacesPage(
                         state.entries is WorkspacesLoad.Error)
             val canBrowse = host.navigationEnabled && state.ref != null
             ToolbarActions(
-                if (failed)
-                    toolbarIcon(
-                        Lucide.RefreshCw,
-                        locale.Common.Retry,
-                        host.navigationEnabled,
-                        onClick = viewModel::retry,
-                    )
+                if (failed) null
                 else
                     toolbarIcon(Lucide.FolderGit, strings.CommitHistory, canBrowse) {
                         if (host.navigationEnabled) state.ref?.let(onOpenCommitHistory)
@@ -178,8 +171,6 @@ fun WorkspacesPage(
                 enabled = host.navigationEnabled,
                 branchEpoch = branchEpoch,
                 directoryScroll = directoryScroll,
-                onRetryEntries = viewModel::retry,
-                onRetryCommit = { if (host.navigationEnabled) viewModel.retryCommit() },
                 onOpenCommitHistory = {
                     val commit = state.commit
                     if (host.navigationEnabled && commit is WorkspacesLoad.Ready)
@@ -216,8 +207,6 @@ private fun ColumnScope.WorkspacesScreen(
     enabled: Boolean,
     branchEpoch: Int,
     directoryScroll: LazyListState,
-    onRetryEntries: () -> Unit,
-    onRetryCommit: () -> Unit,
     onOpenCommitHistory: () -> Unit,
     onOpenDirectory: (String) -> Unit,
     onOpenFile: (String, String, String?) -> Unit,
@@ -231,20 +220,30 @@ private fun ColumnScope.WorkspacesScreen(
     val frameHeight = remember { intArrayOf(0) }
     val failure =
         (state.repository as? WorkspacesLoad.Error) ?: (state.entries as? WorkspacesLoad.Error)
-    val directoryError = failure?.message ?: (state.entries as? WorkspacesLoad.Ready)?.refreshError
     val offline = failure?.networkFailure == true
-    val hasTree = failure == null
     val scrollingEnabled = LocalAppPageHost.current?.isCurrent != false
+    if (failure != null) {
+        val modifier =
+            Modifier.weight(1f).verticalScroll(rememberScrollState(), enabled = scrollingEnabled)
+        if (offline) {
+            OfflineEmptyState(modifier = modifier)
+        } else {
+            EmptyState(
+                scene = EmptyScene.Inbox,
+                title = failure.message,
+                modifier = modifier,
+            )
+        }
+        return
+    }
     Column(
         Modifier.layout { measurable, constraints ->
                 // Leave a row for the tree; in very short windows share space with the header.
                 val reserve =
-                    if (hasTree || offline)
-                        minOf(
-                            PlaceholderTokens.ListRowHeight.roundToPx(),
-                            constraints.maxHeight / 2,
-                        )
-                    else 0
+                    minOf(
+                        PlaceholderTokens.ListRowHeight.roundToPx(),
+                        constraints.maxHeight / 2,
+                    )
                 val header =
                     measurable.measure(
                         constraints.copy(maxHeight = constraints.maxHeight - reserve),
@@ -253,35 +252,18 @@ private fun ColumnScope.WorkspacesScreen(
             }
             .verticalScroll(rememberScrollState(), enabled = scrollingEnabled),
     ) {
-        if (directoryError != null && !offline) {
-            GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
-                WorkspaceRetryRow(directoryError, onRetryEntries)
-            }
-        }
-        if (state.repository !is WorkspacesLoad.Error) {
+        if (state.commit !is WorkspacesLoad.Error) {
             GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
                 key(branchEpoch, state.path) {
                     CommitBlock(
                         state = state,
                         strings = strings,
                         enabled = enabled,
-                        onRetry = onRetryCommit,
                         onOpenHistory = onOpenCommitHistory,
                     )
                 }
             }
         }
-    }
-    if (!hasTree) {
-        if (offline) {
-            OfflineEmptyState(
-                modifier =
-                    Modifier.weight(1f)
-                        .verticalScroll(rememberScrollState(), enabled = scrollingEnabled),
-                onRetry = onRetryEntries,
-            )
-        }
-        return
     }
     val density = LocalDensity.current
     GlasmioGroupedList(
@@ -323,7 +305,7 @@ private fun ColumnScope.WorkspacesScreen(
                             )
                         }
                     }
-                } else if (directoryError == null) {
+                } else {
                     EmptyState(scene = EmptyScene.Inbox, title = strings.Empty)
                 }
             }
@@ -336,7 +318,6 @@ private fun CommitBlock(
     state: WorkspacesUiState,
     strings: WorkspacesStrings,
     enabled: Boolean,
-    onRetry: () -> Unit,
     onOpenHistory: () -> Unit,
 ) {
     val target =
@@ -346,8 +327,8 @@ private fun CommitBlock(
         placeholder = { WorkspaceCommitPlaceholder() },
     ) {
         when (target) {
-            WorkspacesLoad.Loading -> Unit
-            is WorkspacesLoad.Error -> WorkspaceRetryRow(target.message, onRetry)
+            WorkspacesLoad.Loading,
+            is WorkspacesLoad.Error -> Unit
             is WorkspacesLoad.Ready -> {
                 WorkspaceCommitCard(
                     commit = target.value,
@@ -356,7 +337,6 @@ private fun CommitBlock(
                 )
             }
         }
-        (target as? WorkspacesLoad.Ready)?.refreshError?.let { WorkspaceRetryRow(it, onRetry) }
     }
 }
 

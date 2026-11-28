@@ -16,6 +16,8 @@ import moe.yumeyuka.yumehub.data.repository.WorkDetailReviewChangedException
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.DiffFileCard
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingContent
@@ -111,32 +113,42 @@ fun PullRequestDiffPage(route: PullRequestDiffRoute, account: String) {
                     emptyMessage = strings.Profile.CollectionEmpty(strings.WorkDetail.Files),
                 )
             }
-            if (!state.loading && (missingHead || state.error != null || pageError != null)) {
+            val uncachedFailure =
+                !state.loading &&
+                    ((head == null && state.data == null && (missingHead || state.error != null)) ||
+                        (head != null &&
+                            !slots.isEmptyResult &&
+                            slots.snapshot.isEmpty() &&
+                            (state.error != null || refreshError != null)))
+            if (uncachedFailure) {
                 item(key = "pr-diff-retry") {
-                    val retry: () -> Unit = {
-                        if (missingHead || state.error != null || revisionChanged) viewModel.refresh()
-                        if (pageError != null) pages.retry()
-                    }
                     val offline =
                         if (head == null) {
                             state.data == null && state.error?.isEmptyStateNetworkFailure() == true
                         } else {
-                            slots.snapshot.isEmpty() && !slots.isEmptyResult &&
-                                refreshError?.isEmptyStateNetworkFailure() == true
+                            refreshError?.isEmptyStateNetworkFailure() == true
                         }
                     if (offline) {
-                        OfflineEmptyState(
-                            Modifier.fillParentMaxHeight(),
-                            onRetry = { if (host.navigationEnabled) retry() },
+                        OfflineEmptyState(Modifier.fillParentMaxHeight())
+                    } else {
+                        EmptyState(
+                            scene = EmptyScene.Inbox,
+                            title = strings.WorkDetail.LoadFailed,
+                            modifier = Modifier.fillParentMaxHeight(),
                         )
-                        return@item
                     }
+                }
+            } else if (!state.loading && appendError != null && slots.snapshot.isNotEmpty()) {
+                item(key = "pr-diff-retry") {
                     GlasmioGroupedList {
                         GlasmioListRow(
                             title = strings.WorkDetail.LoadFailed,
                             detail = strings.Common.Retry,
                             enabled = host.navigationEnabled,
-                            onClick = retry,
+                            onClick = {
+                                if (revisionChanged) viewModel.refresh()
+                                pages.retry()
+                            },
                         )
                     }
                 }

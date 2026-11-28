@@ -2,7 +2,6 @@ package moe.yumeyuka.yumehub.feature.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -26,12 +25,10 @@ import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
 import moe.yumeyuka.yumehub.data.twofactor.MobileAuthRequest
 import moe.yumeyuka.yumehub.data.twofactor.MobileAuthStatus
-import moe.yumeyuka.yumehub.data.twofactor.TwoFactorException
 import moe.yumeyuka.yumehub.data.twofactor.TwoFactorNotifier
 import moe.yumeyuka.yumehub.data.twofactor.TwoFactorRegistrationUncertainException
 import moe.yumeyuka.yumehub.data.twofactor.TwoFactorRepository
 import moe.yumeyuka.yumehub.locale.CurrentAppStrings
-import retrofit2.HttpException
 
 enum class TwoFactorPhase {
     Idle,
@@ -44,7 +41,6 @@ data class TwoFactorUiState(
     val digits: String = "",
     val phase: TwoFactorPhase = TwoFactorPhase.Idle,
     val error: String? = null,
-    val receivingError: String? = null,
     val notificationWarning: String? = null,
     val submissionUncertain: Boolean = false,
     val registrationUncertain: Boolean = false,
@@ -81,7 +77,6 @@ class TwoFactorViewModel(
     private var notifiedRequestId: Int? = null
     private var settledRequestId: Int? = null
     private var uncertainRequestId: Int? = null
-    private var receivingErrorReported = false
     private var notificationWarningShown = false
 
     init {
@@ -91,7 +86,6 @@ class TwoFactorViewModel(
                 .distinctUntilChanged()
                 .collectLatest { (login, generation) ->
                     currentLogin = login
-                    receivingErrorReported = false
                     notificationWarningShown = false
                     sessionGeneration = generation
                     submission?.cancel()
@@ -129,10 +123,6 @@ class TwoFactorViewModel(
     fun consumeNotice(message: String): Boolean {
         val state = mutableState.value
         if (state.isVisible) return false
-        if (message == state.receivingError) {
-            mutableState.value = state.copy(receivingError = null)
-            return true
-        }
         if (message != state.notificationWarning || notificationWarningShown) return false
         notificationWarningShown = true
         return true
@@ -210,9 +200,8 @@ class TwoFactorViewModel(
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { return@launch }
             if (ownsSession(login, generation)) {
-                receivingErrorReported = false
                 mutableState.value =
-                    mutableState.value.copy(registrationUncertain = false, receivingError = null)
+                    mutableState.value.copy(registrationUncertain = false)
             }
         }
     }
@@ -260,7 +249,6 @@ class TwoFactorViewModel(
 
     private fun TwoFactorUiState.withoutRequest() =
         TwoFactorUiState(
-            receivingError = receivingError,
             notificationWarning = notificationWarning,
             registrationUncertain = registrationUncertain,
         )
@@ -303,10 +291,8 @@ class TwoFactorViewModel(
                             twoFactorRepository.ensureDeviceKey(login, generation, force = true)
                         }
                         if (ownsSession(login, generation)) {
-                            receivingErrorReported = false
                             mutableState.value =
                                 mutableState.value.copy(
-                                    receivingError = null,
                                     registrationUncertain = twoFactorRepository.hasUncertainRegistration(login),
                                 )
                             reconcile(login, status)
@@ -314,33 +300,16 @@ class TwoFactorViewModel(
                     }
                     nextErrorDelayMillis = ERROR_RETRY_INITIAL_MILLIS
                 } catch (_: TimeoutCancellationException) {
-                    reportReceivingError(login, generation, "验证请求检查超时，正在重试")
                     requestFailed = true
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: TwoFactorRegistrationUncertainException) {
                     if (ownsSession(login, generation)) {
                         mutableState.value =
-                            mutableState.value.copy(
-                                registrationUncertain = true,
-                                receivingError = CurrentAppStrings.current.Common.MutationUncertain,
-                            )
+                            mutableState.value.copy(registrationUncertain = true)
                     }
                     requestFailed = true
-                } catch (error: Exception) {
-                    val cause = error.cause ?: error
-                    val message =
-                        when (cause) {
-                            is HttpException ->
-                                if (error is TwoFactorException) {
-                                    "验证请求检查失败：${error.message ?: "HTTP ${cause.code()}"}"
-                                } else {
-                                    "验证请求检查失败（HTTP ${cause.code()}），请检查登录状态"
-                                }
-                            is IOException -> "无法连接 GitHub，验证请求暂时无法接收"
-                            else -> "验证请求检查失败：${error.message ?: "未知错误"}"
-                        }
-                    reportReceivingError(login, generation, message)
+                } catch (_: Exception) {
                     requestFailed = true
                 }
             }
@@ -361,13 +330,6 @@ class TwoFactorViewModel(
     private suspend fun waitForNextPoll(delayMillis: Long) {
         val foregroundAtWait = foregroundState.value
         withTimeoutOrNull(delayMillis) { foregroundState.first { it != foregroundAtWait } }
-    }
-
-    private fun reportReceivingError(login: String, generation: Long, message: String) {
-        if (ownsSession(login, generation) && !receivingErrorReported) {
-            receivingErrorReported = true
-            mutableState.value = mutableState.value.copy(receivingError = message)
-        }
     }
 
     /** Reconciles the shown prompt with the latest server state (new, cancelled, or expired). */

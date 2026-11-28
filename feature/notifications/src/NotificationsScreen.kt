@@ -42,7 +42,6 @@ internal fun LazyListScope.NotificationsScreen(
     onOpenNotification: (NotificationDto) -> Unit,
     onThreadActions: (NotificationDto) -> Unit,
     onRetryAction: () -> Unit,
-    onRetryLoad: () -> Unit,
     onRetryWindow: () -> Unit,
     retryLabel: String,
     onToggleSelection: (String) -> Unit,
@@ -81,24 +80,24 @@ internal fun LazyListScope.NotificationsScreen(
         )
     }
     state.loadError?.let { error ->
-        val offline = !state.hasCachedContent && error.isEmptyStateNetworkFailure()
-        if (offline) {
+        if (!state.hasCachedContent) {
             item(key = "notifications-offline") {
-                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = onRetryLoad)
+                if (error.isEmptyStateNetworkFailure()) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight())
+                } else {
+                    EmptyState(
+                        scene = EmptyScene.Inbox,
+                        title = error.messageForUser(),
+                        modifier = Modifier.fillParentMaxHeight(),
+                    )
+                }
             }
-        } else {
-            notificationStatus(
-                "notifications-load-error",
-                retryLabel,
-                error.messageForUser(),
-                onRetryLoad,
-            )
         }
     }
     if (
         rowKeys.isEmpty() &&
             notifications.isEmpty() &&
-            state.hasCachedContent && state.loadError == null && state.appendError == null
+            state.hasCachedContent && state.appendError == null
     ) {
         val hasActiveFilters =
             hasActiveSearch ||

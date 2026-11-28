@@ -17,6 +17,8 @@ import io.github.yumeyucca.lucide.Lucide
 import moe.yumeyuka.yumehub.data.api.dto.RepositoryDto
 import moe.yumeyuka.yumehub.locale.RepositoryStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.EntryIcon
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
@@ -47,9 +49,6 @@ internal fun LazyListScope.RepositoryDetailScreen(
     readmeAnchor: String? = null,
     overviewState: RepositoryOverviewState,
     onToggleStar: () -> Unit,
-    onRetryRepository: () -> Unit,
-    onRetryReadme: () -> Unit,
-    onRetryOverview: () -> Unit,
     onRepositoryExternal: (String) -> Unit,
     onOpenLicense: () -> Unit,
 ) {
@@ -57,18 +56,19 @@ internal fun LazyListScope.RepositoryDetailScreen(
     if (loaded is RepositoryLoad.Error) {
         item(key = "repository-error") {
             if (loaded.cause?.isEmptyStateNetworkFailure() == true) {
-                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = onRetryRepository)
-            } else GlasmioGroupedList { RepositoryRetryRow(loaded.message, onRetryRepository) }
+                OfflineEmptyState(Modifier.fillParentMaxHeight())
+            } else {
+                EmptyState(
+                    scene = EmptyScene.Inbox,
+                    title = loaded.message,
+                    modifier = Modifier.fillParentMaxHeight(),
+                )
+            }
         }
         return
     }
     // 占位与正文共用同一批 item key：数据到达时由卡片内部交接，列表不重建。
     val repository = (loaded as? RepositoryLoad.Ready)?.value
-    (loaded as? RepositoryLoad.Ready)?.refreshError?.let { error ->
-        item(key = "repository-error") {
-            GlasmioGroupedList { RepositoryRetryRow(error, onRetryRepository) }
-        }
-    }
     val currentRef = state.selectedRef ?: repository?.defaultBranch?.let { "refs/heads/$it" }
     if (state.page == RepositoryDetailPage.Readme) {
         item(key = "repository-ref") {
@@ -96,7 +96,6 @@ internal fun LazyListScope.RepositoryDetailScreen(
                 onBrowseFiles,
                 onOpenIssues,
                 onOpenPullRequests,
-                onRetryOverview,
                 onRepositoryExternal,
                 onOpenLicense,
                 onOpenSource,
@@ -104,11 +103,17 @@ internal fun LazyListScope.RepositoryDetailScreen(
         RepositoryDetailPage.Readme -> {
             repository?.let { repositoryLocation(strings, it, ref = currentRef) }
             val readme = state.readme
-            if (
-                readme is RepositoryLoad.Error && readme.cause?.isEmptyStateNetworkFailure() == true
-            ) {
+            if (readme is RepositoryLoad.Error) {
                 item(key = "readme-offline") {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f), onRetry = onRetryReadme)
+                    if (readme.cause?.isEmptyStateNetworkFailure() == true) {
+                        OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f))
+                    } else {
+                        EmptyState(
+                            scene = EmptyScene.Inbox,
+                            title = readme.message,
+                            modifier = Modifier.fillParentMaxHeight(0.65f),
+                        )
+                    }
                 }
                 return
             }
@@ -135,7 +140,6 @@ private fun LazyListScope.repositoryOverview(
     onBrowseFiles: () -> Unit,
     onOpenIssues: (() -> Unit)?,
     onOpenPullRequests: (() -> Unit)?,
-    onRetryOverview: () -> Unit,
     onExternal: (String) -> Unit,
     onOpenLicense: () -> Unit,
     onOpenSource: (String?) -> Unit,
@@ -176,7 +180,6 @@ private fun LazyListScope.repositoryOverview(
                     onOpenLicense,
                 )
             }
-            overview.error?.let { RepositoryRetryRow(it, onRetryOverview) }
         }
     }
     readingItem(key = "repository-overview-readme") {

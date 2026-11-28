@@ -136,17 +136,15 @@ fun DiscussionDetailPage(
                     onClick = if (uncertain) viewModel::revalidate else null,
                 )
             }
-        if (state.failed)
+        if (detail == null && state.failed)
             item(key = "discussion-detail-retry") {
-                if (detail == null && state.failure?.isEmptyStateNetworkFailure() == true) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::load)
-                    return@item
-                }
-                GlasmioGroupedList {
-                    GlasmioListRow(
+                if (state.failure?.isEmptyStateNetworkFailure() == true) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight())
+                } else {
+                    EmptyState(
+                        scene = EmptyScene.Inbox,
                         title = strings.Activity.LoadFailed,
-                        detail = strings.Common.Retry,
-                        onClick = viewModel::load,
+                        modifier = Modifier.fillParentMaxHeight(),
                     )
                 }
             }

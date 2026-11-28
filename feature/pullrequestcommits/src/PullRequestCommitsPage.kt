@@ -180,28 +180,39 @@ fun PullRequestCommitsPage(
                     emptyMessage = strings.Workspaces.NoCommitHistory,
                 )
             }
-            if (!state.loading && (missingHead || state.error != null || pageError != null)) {
+            val uncachedFailure =
+                !state.loading &&
+                    ((head == null && state.data == null && (missingHead || state.error != null)) ||
+                        (head != null &&
+                            !slots.isEmptyResult &&
+                            slots.snapshot.isEmpty() &&
+                            (state.error != null || refreshError != null)))
+            if (uncachedFailure) {
                 item(key = "pr-commits-retry") {
-                    val retry: () -> Unit = {
-                        if (missingHead || state.error != null || revisionChanged)
-                            viewModel.refresh()
-                        if (pageError != null) pages.retry()
-                    }
                     val offline =
                         (state.data == null && state.error?.isEmptyStateNetworkFailure() == true) ||
-                            (head != null && !slots.isEmptyResult && slots.snapshot.isEmpty() &&
-                                refreshError?.isEmptyStateNetworkFailure() == true)
+                            (head != null && refreshError?.isEmptyStateNetworkFailure() == true)
                     if (offline) {
-                        OfflineEmptyState(
-                            Modifier.fillParentMaxHeight(),
-                            onRetry = retry.takeIf { host.navigationEnabled },
+                        OfflineEmptyState(Modifier.fillParentMaxHeight())
+                    } else {
+                        EmptyState(
+                            scene = EmptyScene.Inbox,
+                            title = strings.WorkDetail.LoadFailed,
+                            modifier = Modifier.fillParentMaxHeight(),
                         )
-                    } else GlasmioGroupedList {
+                    }
+                }
+            } else if (!state.loading && appendError != null && slots.snapshot.isNotEmpty()) {
+                item(key = "pr-commits-retry") {
+                    GlasmioGroupedList {
                         GlasmioListRow(
                             title = strings.WorkDetail.LoadFailed,
                             detail = strings.Common.Retry,
                             enabled = host.navigationEnabled,
-                            onClick = retry,
+                            onClick = {
+                                if (revisionChanged) viewModel.refresh()
+                                pages.retry()
+                            },
                         )
                     }
                 }

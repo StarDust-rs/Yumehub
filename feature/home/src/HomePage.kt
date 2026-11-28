@@ -32,6 +32,8 @@ import moe.yumeyuka.yumehub.data.cache.PendingMutationSummary
 import moe.yumeyuka.yumehub.locale.AppStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
@@ -65,7 +67,6 @@ fun HomePage(
         )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingMutations by viewModel.pendingMutations.collectAsStateWithLifecycle()
-    val recoveryFailed by viewModel.recoveryFailed.collectAsStateWithLifecycle()
     var pendingSheetVisible by remember { mutableStateOf(false) }
     var acknowledgeCandidate by remember { mutableStateOf<PendingMutationSummary?>(null) }
     PageRefreshEffect(viewModel, DataDomain.Repositories, onRefresh = viewModel::refresh)
@@ -77,7 +78,6 @@ fun HomePage(
     val strings = allStrings.Home
     val common = allStrings.Common
     val profileTitle = allStrings.Profile.Title
-    val retry = common.Retry
     var editingWork by rememberSaveable(login) { mutableStateOf(false) }
     val onEditWork = {
         draftOrder = currentLayout.encode()
@@ -104,18 +104,6 @@ fun HomePage(
             )
         },
     ) {
-        if (recoveryFailed) {
-            item(key = "home-mutation-recovery-failed") {
-                GlasmioGroupedList {
-                    GlasmioListRow(
-                        title = common.MutationRecoveryFailed,
-                        detail = common.Retry,
-                        showDisclosure = false,
-                        onClick = viewModel::retryMutationRecovery,
-                    )
-                }
-            }
-        }
         if (pendingMutations.isNotEmpty()) {
             item(key = "home-pending-mutations") {
                 GlasmioGroupedList {
@@ -147,14 +135,12 @@ fun HomePage(
         item(key = "home-favorites") {
             ListSection(strings.Favorites) {
                 val failure = (state as? HomeFavoritesState.Error)?.cause
-                if (failure?.isEmptyStateNetworkFailure() == true) {
-                    OfflineEmptyState(onRetry = viewModel::retry)
-                } else if (failure != null || favorites?.refreshFailed == true) {
-                    GlasmioListRow(
-                        title = strings.FavoritesLoadFailed,
-                        detail = retry,
-                        onClick = viewModel::retry,
-                    )
+                if (failure != null) {
+                    if (failure.isEmptyStateNetworkFailure()) {
+                        OfflineEmptyState()
+                    } else {
+                        EmptyState(scene = EmptyScene.Inbox, title = strings.FavoritesLoadFailed)
+                    }
                 }
                 LoadingContent(
                     loading = state == HomeFavoritesState.Loading,

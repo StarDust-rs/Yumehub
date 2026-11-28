@@ -21,12 +21,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.CodeTextEditor
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReadingTextPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
@@ -172,17 +170,12 @@ internal fun EditorFileReadContent(
     ) {
         when (status) {
             is EditorFileReadStatus.Failed -> {
-                if (status.networkFailure) {
-                    OfflineEmptyState(Modifier.fillMaxSize().padding(contentInsets), onRetry = status.retry)
-                } else GlasmioGroupedList(Modifier.padding(contentInsets).padding(16.dp)) {
-                    GlasmioListRow(title = status.message, systemName = null)
-                    status.retry?.let { retry ->
-                        GlasmioListRow(
-                            title = LocalAppStrings.current.Common.Retry,
-                            onClick = retry,
-                        )
-                    }
-                }
+                ReadFailureState(
+                    offline = status.networkFailure,
+                    message = status.message,
+                    retry = status.retry,
+                    modifier = Modifier.fillMaxSize().padding(contentInsets),
+                )
             }
             null -> if (showEditor) content() else Unit
             EditorFileReadStatus.Loading -> Unit

@@ -2,7 +2,6 @@ package moe.yumeyuka.yumehub.feature.markdown
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,9 +25,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.data.markdown.GithubMarkdownRepository
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.MarkdownActions
 import moe.yumeyuka.yumehub.ui.component.MarkdownContent
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
@@ -129,26 +129,19 @@ internal fun MarkdownSurface(
                 },
             ) {
                 if (!routeReady && !drawable && failure == null) return@LoadingOverlay
-                if (viewport && document == null && state.failure == NativeMarkdownFailure.NETWORK) {
-                    OfflineEmptyState(
-                        modifier = Modifier.fillMaxSize().padding(contentPadding),
-                        onRetry = {
-                            if (visible && active && isCurrentAccount() && page?.isCurrent != false) state.retry()
-                        },
-                    )
-                } else if (failure != null) {
-                    Box(Modifier.padding(contentPadding)) {
-                        GlasmioListRow(
-                            title = failure,
-                            detail = strings.Common.Retry,
-                            showDisclosure = false,
-                            enabled = visible && active,
-                            onClick = {
-                                if (isCurrentAccount() && page?.isCurrent != false) {
-                                    if (state.failure != null) state.retry() else attempt++
-                                }
-                            },
-                        )
+                if (failure != null) {
+                    if (viewport && document == null) {
+                        if (state.failure == NativeMarkdownFailure.NETWORK) {
+                            OfflineEmptyState(
+                                modifier = Modifier.fillMaxSize().padding(contentPadding),
+                            )
+                        } else {
+                            EmptyState(
+                                scene = EmptyScene.Inbox,
+                                title = failure,
+                                modifier = Modifier.fillMaxSize().padding(contentPadding),
+                            )
+                        }
                     }
                 } else if (document != null) {
                     val ready: (NativeMarkdownRevision) -> Unit = { revision ->

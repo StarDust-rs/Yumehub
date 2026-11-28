@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
@@ -85,11 +87,17 @@ fun UserProfilePage(
         },
     ) {
         val current = state.profile
-        if (state.failure != null || state.unavailable) {
+        if (current == null && (state.failure != null || state.unavailable)) {
             item(key = "profile-error") {
-                if (current == null && state.failure?.isEmptyStateNetworkFailure() == true)
-                    OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::load)
-                else ProfileRetryRow(strings.Profile.LoadFailed, viewModel::load)
+                if (state.failure?.isEmptyStateNetworkFailure() == true) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight())
+                } else {
+                    EmptyState(
+                        scene = EmptyScene.Inbox,
+                        title = strings.Profile.LoadFailed,
+                        modifier = Modifier.fillParentMaxHeight(),
+                    )
+                }
             }
         }
         if (current != null || state.failure == null && !state.unavailable) {

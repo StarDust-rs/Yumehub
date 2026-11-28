@@ -39,7 +39,6 @@ import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 internal fun LazyListScope.ProfileAccountContent(
     state: ProfileUiState,
     strings: ProfileStrings,
-    onRetryProfile: () -> Unit,
     onEditStatus: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFollowing: () -> Unit,
@@ -55,11 +54,17 @@ internal fun LazyListScope.ProfileAccountContent(
         }
     }
     item(key = "profile-actions") { ProfileActionCards(strings, onOpenSettings) }
-    if (state is ProfileUiState.Error || content?.refreshFailed == true) {
+    if (state is ProfileUiState.Error) {
         item(key = "profile-error") {
-            if (state is ProfileUiState.Error && state.cause.isEmptyStateNetworkFailure())
-                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = onRetryProfile)
-            else ProfileRetryRow(strings.LoadFailed, onRetryProfile)
+            if (state.cause.isEmptyStateNetworkFailure()) {
+                OfflineEmptyState(Modifier.fillParentMaxHeight())
+            } else {
+                EmptyState(
+                    scene = EmptyScene.Inbox,
+                    title = strings.LoadFailed,
+                    modifier = Modifier.fillParentMaxHeight(),
+                )
+            }
         }
     }
     if (state !is ProfileUiState.Error) {
@@ -209,18 +214,6 @@ internal fun ProfileReadmeContent(profile: ProfileDto?) {
                     transparentBackground = true,
                 )
         }
-    }
-}
-
-@Composable
-internal fun ProfileRetryRow(message: String, retry: () -> Unit) {
-    GlasmioGroupedList {
-        GlasmioListRow(
-            title = message,
-            detail = LocalAppStrings.current.Common.Retry,
-            systemName = null,
-            onClick = retry,
-        )
     }
 }
 

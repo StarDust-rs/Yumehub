@@ -61,8 +61,7 @@ internal fun LazyListScope.releaseDownloads(
     onRetry: () -> Unit,
 ) {
     val archives = detail.sourceArchives()
-    val failure =
-        assets.loadState.refresh is LoadState.Error || assets.loadState.append is LoadState.Error
+    val failure = assets.loadState.append is LoadState.Error
     val assetRows = slots.size + if (failure) 1 else 0
     val showAttestation = detail.immutable && !detail.version.draft
     val sourceRows = archives.size + if (showAttestation) 1 else 0

@@ -67,6 +67,9 @@ internal class ActionsDetailModel(
     val appending
         get() = loading && lastAppend
 
+    val appendFailed
+        get() = failure != null && lastAppend
+
     var artifacts by mutableStateOf<WorkflowArtifacts?>(null)
         private set
 
@@ -308,14 +311,24 @@ fun ActionsPage(
             }
         }
         if (
-            detail == null && artifacts == null && !vm.waitingForArtifacts &&
-                vm.failure?.isEmptyStateNetworkFailure() == true &&
-                vm.artifactFailure?.isEmptyStateNetworkFailure() != false
+            detail == null &&
+                artifacts == null &&
+                !vm.waitingForArtifacts &&
+                !vm.loading &&
+                vm.failure != null
         ) {
+            val offline =
+                vm.failure?.isEmptyStateNetworkFailure() == true &&
+                    vm.artifactFailure?.isEmptyStateNetworkFailure() != false
             item(key = "run-offline") {
-                OfflineEmptyState(Modifier.fillParentMaxHeight()) {
-                    vm.retry()
-                    vm.retryArtifacts()
+                if (offline) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight())
+                } else {
+                    EmptyState(
+                        scene = EmptyScene.Inbox,
+                        title = strings.Activity.LoadFailed,
+                        modifier = Modifier.fillParentMaxHeight(),
+                    )
                 }
             }
             return@AppPage
@@ -349,8 +362,6 @@ fun ActionsPage(
                             placeholder = { ReleaseAssetPlaceholder(showTopSeparator = files.isNotEmpty()) },
                         ) {
                             when {
-                                vm.artifactFailure != null && vm.canRetryArtifacts ->
-                                    GlasmioListRow(title = strings.Activity.LoadFailed, detail = strings.Common.Retry, onClick = vm::retryArtifacts)
                                 vm.artifactAppendFailed ->
                                     GlasmioListRow(title = strings.Activity.LoadFailed, detail = strings.Common.Retry, onClick = vm::loadMoreArtifacts)
                                 artifacts?.next != null ->
@@ -381,7 +392,7 @@ fun ActionsPage(
                             placeholder = { TitleRowPlaceholder(showTopSeparator = true) },
                         ) {
                             when {
-                                vm.failure != null ->
+                                vm.appendFailed ->
                                     GlasmioListRow(
                                         title = strings.Activity.LoadFailed,
                                         detail = strings.Common.Retry,

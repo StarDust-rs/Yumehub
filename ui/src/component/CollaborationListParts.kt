@@ -6,6 +6,7 @@ import androidx.paging.LoadState
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import moe.yumeyuka.yumehub.data.repository.GithubPageException
+import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import retrofit2.HttpException
 
 /** 分页列表共用的空态尾项，供各 feature 的列表直接复用。 */
@@ -18,15 +19,19 @@ fun LazyListScope.collaborationPagingStatus(
     emptyVerticalBias: Float = -0.1f,
 ) {
     if (!emptyPlaceholder) return
-    val offline = !slots.isEmptyResult && slots.snapshot.isEmpty() &&
-        (slots.items.loadState.refresh as? LoadState.Error)?.error?.isEmptyStateNetworkFailure() == true
-    if (slots.isEmptyResult || offline) {
+    val refreshError = (slots.items.loadState.refresh as? LoadState.Error)?.error
+    val emptyFailure = !slots.isEmptyResult && slots.snapshot.isEmpty() && refreshError != null
+    val offline = emptyFailure && refreshError.isEmptyStateNetworkFailure()
+    if (slots.isEmptyResult || emptyFailure) {
         item(key = "collaboration-page-empty") {
-            if (offline) {
-                OfflineEmptyState(
+            if (emptyFailure) {
+                ReadFailureState(
+                    offline = offline,
+                    message = LocalAppStrings.current.Activity.LoadFailed,
+                    retry = slots.items::retry,
                     modifier = Modifier.fillParentMaxHeight(),
+                    scene = emptyScene,
                     verticalBias = emptyVerticalBias,
-                    onRetry = slots.items::retry,
                 )
             } else {
                 EmptyState(

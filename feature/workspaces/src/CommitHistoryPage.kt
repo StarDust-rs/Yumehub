@@ -122,9 +122,17 @@ private fun LazyListScope.commitHistoryItems(
     onLoadMore: () -> Unit,
     onOpenCommit: (String) -> Unit,
 ) {
-    if (!state.hasSnapshot && state.error?.networkFailure == true) {
+    if (!state.hasSnapshot && state.error != null) {
         item(key = "commit-history-offline") {
-            OfflineEmptyState(modifier = Modifier.fillParentMaxHeight(), onRetry = onRetry)
+            if (state.error.networkFailure) {
+                OfflineEmptyState(modifier = Modifier.fillParentMaxHeight())
+            } else {
+                EmptyState(
+                    scene = EmptyScene.Inbox,
+                    title = state.error.message,
+                    modifier = Modifier.fillParentMaxHeight(),
+                )
+            }
         }
         return
     }
@@ -157,7 +165,7 @@ private fun LazyListScope.commitHistoryItems(
                 }
             }
     }
-    val failure = state.error?.message ?: state.loadMoreError
+    val failure = state.loadMoreError
     if (failure != null) {
         item(key = "commit-history-retry") {
             GlasmioGroupedList { WorkspaceRetryRow(failure, onRetry) }

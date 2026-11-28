@@ -266,7 +266,6 @@ fun WorkDetailPage(
             state,
             entries,
             entrySlots,
-            validation,
             timeline,
             activityGroups,
             viewModel,

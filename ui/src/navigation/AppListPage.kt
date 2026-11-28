@@ -51,18 +51,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.scaffold.glasmioAdaptiveContent
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.flow.StateFlow
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
-import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.LocalMarkdownCardRetention
 import moe.yumeyuka.yumehub.ui.component.LocalMarkdownRenderer
 import moe.yumeyuka.yumehub.ui.component.LocalMarkdownSelectionHosted
@@ -279,9 +275,6 @@ internal fun AppListPage(
                         val body: @Composable () -> Unit = {
                             val drawList: @Composable (Modifier, LazyListScope.() -> Unit) -> Unit =
                                 { listModifier, rows ->
-                                    val binding = LocalPagingRevalidation.current
-                                    val syncState =
-                                        binding?.state?.collectAsStateWithLifecycle()?.value
                                     LazyColumn(
                                         state = listState,
                                         modifier =
@@ -310,21 +303,6 @@ internal fun AppListPage(
                                                 contentType = ScrollingContentHeaderKey,
                                             ) {
                                                 Spacer(Modifier.fillMaxWidth().height(headerHeight))
-                                            }
-                                        }
-                                        if (
-                                            syncState is RevalidationState.Failed && binding != null
-                                        ) {
-                                            item(key = "paging-cache-sync-failed") {
-                                                val common = LocalAppStrings.current.Common
-                                                GlasmioGroupedList {
-                                                    GlasmioListRow(
-                                                        title = common.CacheSyncFailed,
-                                                        detail = common.Retry,
-                                                        showDisclosure = false,
-                                                        onClick = binding.onRetry,
-                                                    )
-                                                }
                                             }
                                         }
                                         rows()

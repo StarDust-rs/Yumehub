@@ -105,6 +105,26 @@ fun CommitDetailPage(route: CommitDetailRoute, account: String) {
         },
     ) {
         if (state.failed) {
+            val sections = listOfNotNull(files, parents, pullRequests)
+            val offline =
+                readyDetail == null && state.failure?.isEmptyStateNetworkFailure() == true &&
+                    sections.all { rows ->
+                        val refresh = rows.pages.loadState.refresh as? LoadState.Error
+                        rows.slots.snapshot.isEmpty() && !rows.slots.isEmptyResult &&
+                            rows.sync !is RevalidationState.Failed &&
+                            (refresh == null || refresh.error.isEmptyStateNetworkFailure())
+                    }
+            if (offline) {
+                item(key = "commit-detail-offline") {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight()) {
+                        if (host.navigationEnabled) {
+                            viewModel.load()
+                            sections.forEach { it.pages.retry() }
+                        }
+                    }
+                }
+                return@AppPage
+            }
             item(key = "commit-detail-error") {
                 CommitStatusRow(strings.Activity.LoadFailed, viewModel::load)
             }

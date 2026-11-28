@@ -19,10 +19,12 @@ import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.CommitSummary
 import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingContent
 import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
 import moe.yumeyuka.yumehub.ui.component.collaborationPagingStatus
 import moe.yumeyuka.yumehub.ui.component.formatActivityTime
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.pagingItems
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingCard
 import moe.yumeyuka.yumehub.ui.component.placeholders.WorkspaceCommitPlaceholder
@@ -180,16 +182,26 @@ fun PullRequestCommitsPage(
             }
             if (!state.loading && (missingHead || state.error != null || pageError != null)) {
                 item(key = "pr-commits-retry") {
-                    GlasmioGroupedList {
+                    val retry: () -> Unit = {
+                        if (missingHead || state.error != null || revisionChanged)
+                            viewModel.refresh()
+                        if (pageError != null) pages.retry()
+                    }
+                    val offline =
+                        (state.data == null && state.error?.isEmptyStateNetworkFailure() == true) ||
+                            (head != null && !slots.isEmptyResult && slots.snapshot.isEmpty() &&
+                                refreshError?.isEmptyStateNetworkFailure() == true)
+                    if (offline) {
+                        OfflineEmptyState(
+                            Modifier.fillParentMaxHeight(),
+                            onRetry = retry.takeIf { host.navigationEnabled },
+                        )
+                    } else GlasmioGroupedList {
                         GlasmioListRow(
                             title = strings.WorkDetail.LoadFailed,
                             detail = strings.Common.Retry,
                             enabled = host.navigationEnabled,
-                            onClick = {
-                                if (missingHead || state.error != null || revisionChanged)
-                                    viewModel.refresh()
-                                if (pageError != null) pages.retry()
-                            },
+                            onClick = retry,
                         )
                     }
                 }

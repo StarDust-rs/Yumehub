@@ -519,6 +519,7 @@ fun RepositoryPage(
                     if (host.navigationEnabled) overviewViewModel.star()
                 },
                 onRetryRepository = { if (host.navigationEnabled) viewModel.retryRepository() },
+                onRetryReadme = { if (host.navigationEnabled) viewModel.retryReadme() },
                 onRetryOverview = {
                     if (host.navigationEnabled) overviewViewModel.refresh(force = true)
                 },

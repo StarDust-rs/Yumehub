@@ -32,7 +32,7 @@ sealed interface RepositoryLoad<out T> {
         val refreshError: String? = null,
     ) : RepositoryLoad<T>
 
-    data class Error(val message: String) : RepositoryLoad<Nothing>
+    data class Error(val message: String, val cause: Throwable? = null) : RepositoryLoad<Nothing>
 }
 
 typealias RepositoryTextPreview = RepositoryTextContent
@@ -249,11 +249,11 @@ class RepositoryDetailViewModel(
             failure is HttpException &&
                 (failure.code() == 401 || failure.code() == 403 || failure.code() == 404)
         ) {
-            return RepositoryLoad.Error(requireNotNull(message))
+            return RepositoryLoad.Error(requireNotNull(message), failure)
         }
         return when {
             content != null -> RepositoryLoad.Ready(content, loading, message)
-            message != null && !loading -> RepositoryLoad.Error(message)
+            message != null && !loading -> RepositoryLoad.Error(message, failure)
             else -> RepositoryLoad.Loading
         }
     }

@@ -26,6 +26,7 @@ import moe.yumeyuka.yumehub.core.model.GithubLinkTarget
 import moe.yumeyuka.yumehub.core.model.parseGithubLink
 import moe.yumeyuka.yumehub.data.markdown.GithubMarkdownRepository
 import moe.yumeyuka.yumehub.ui.component.MarkdownContent
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.placeholders.DocumentGeometry
 
 /** 引用身份区分 A → B → A 的内容更新，不把相同原文误认为同一轮请求。 */
@@ -42,6 +43,7 @@ internal data class NativeMarkdownDocument(
 
 internal enum class NativeMarkdownFailure {
     FETCH,
+    NETWORK,
     PARSE,
 }
 
@@ -233,8 +235,13 @@ internal fun rememberNativeMarkdownDocument(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            if (latestAccount.value() && latestRevision.value === revision) failure = stage
+        } catch (error: Exception) {
+            if (latestAccount.value() && latestRevision.value === revision) {
+                failure =
+                    if (stage == NativeMarkdownFailure.FETCH && error.isEmptyStateNetworkFailure())
+                        NativeMarkdownFailure.NETWORK
+                    else stage
+            }
         } finally {
             if (
                 currentCoroutineContext().isActive &&

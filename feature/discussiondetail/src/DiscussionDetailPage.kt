@@ -138,6 +138,10 @@ fun DiscussionDetailPage(
             }
         if (state.failed)
             item(key = "discussion-detail-retry") {
+                if (detail == null && state.failure?.isEmptyStateNetworkFailure() == true) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::load)
+                    return@item
+                }
                 GlasmioGroupedList {
                     GlasmioListRow(
                         title = strings.Activity.LoadFailed,
@@ -479,7 +483,7 @@ private fun DiscussionBody(
 internal data class DiscussionDetailState(
     val detail: GithubDiscussionDetail? = null,
     val comments: ThreadWindow<GithubDiscussionComment>? = null,
-    val failed: Boolean = false,
+    val failure: Throwable? = null,
     val answer: NullableValue<String>? = null,
     val draftReady: Boolean = false,
     val actionFailed: Boolean = false,
@@ -487,7 +491,9 @@ internal data class DiscussionDetailState(
     val answerPhase: WritePhase = WritePhase.IDLE,
     val pollPhase: WritePhase = WritePhase.IDLE,
     val commentPhase: WritePhase = WritePhase.IDLE,
-)
+) {
+    val failed: Boolean get() = failure != null
+}
 
 internal class DiscussionDetailViewModel(
     private val source: DiscussionRepository,
@@ -525,7 +531,7 @@ internal class DiscussionDetailViewModel(
                     confirmedDetail = null
                     mutableState.update { it.copy(detail = null, comments = null) }
                 }
-                mutableState.update { it.copy(failed = cached.error != null) }
+                mutableState.update { it.copy(failure = cached.error) }
             }
         }
         load()
@@ -641,7 +647,7 @@ internal class DiscussionDetailViewModel(
                     if (up == null) detail
                     else detail.copy(upvoted = up.upvoted, upvotes = up.upvotes),
                 comments = comments,
-                failed = false,
+                failure = null,
             )
         }
     }
@@ -684,8 +690,8 @@ internal class DiscussionDetailViewModel(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                mutableState.update { it.copy(failed = true) }
+            } catch (error: Exception) {
+                mutableState.update { it.copy(failure = error) }
             }
         }
     }

@@ -35,11 +35,13 @@ import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.ReactionBar
 import moe.yumeyuka.yumehub.ui.component.ReadingFooter
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.formatActivityTime
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.placeholders.MarkdownPlaceholder
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReleaseMetadataPlaceholder
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
@@ -157,7 +159,9 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
     ) {
         if (state.failure != null)
             item(key = "release-detail-error") {
-                GlasmioGroupedList {
+                if (state.result == null && state.failure?.isEmptyStateNetworkFailure() == true) {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::retry)
+                } else GlasmioGroupedList {
                     GlasmioListRow(
                         title = strings.Release.LoadFailed,
                         detail = strings.Common.Retry,

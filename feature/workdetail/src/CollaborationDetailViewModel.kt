@@ -139,6 +139,7 @@ internal data class CollaborationDetailUiState(
     val item: CollaborationItemDto? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    val coldFailure: Throwable? = null,
     val browserUrl: String? = null,
     val mergePhase: WritePhase = WritePhase.IDLE,
     val projectTitles: List<String>? = null,
@@ -860,6 +861,7 @@ internal class CollaborationDetailViewModel(
                 },
             loading = cached.loading,
             error = failure?.let(::collaborationErrorMessage),
+            coldFailure = failure.takeIf { item == null },
             browserUrl = githubBrowserUrl(item?.htmlUrl),
             canComment = canComment,
             canReview =

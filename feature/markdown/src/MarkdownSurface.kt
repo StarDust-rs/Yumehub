@@ -31,6 +31,7 @@ import moe.yumeyuka.yumehub.data.markdown.GithubMarkdownRepository
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.MarkdownActions
 import moe.yumeyuka.yumehub.ui.component.MarkdownContent
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.RetainVisibleMarkdownCard
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingOverlay
 import moe.yumeyuka.yumehub.ui.component.placeholders.MarkdownPlaceholder
@@ -106,6 +107,7 @@ internal fun MarkdownSurface(
             val drawable = rendererReady || restored
             val failure = when {
                 renderFailed || style?.failed == true || state.failure == NativeMarkdownFailure.PARSE -> strings.Markdown.RenderingFailed
+                state.failure == NativeMarkdownFailure.NETWORK -> strings.Repository.NetworkFailed
                 state.failure == NativeMarkdownFailure.FETCH -> if (viewport) strings.Markdown.PreviewLoadFailed else strings.Markdown.LoadFailed
                 else -> null
             }
@@ -127,7 +129,14 @@ internal fun MarkdownSurface(
                 },
             ) {
                 if (!routeReady && !drawable && failure == null) return@LoadingOverlay
-                if (failure != null) {
+                if (viewport && document == null && state.failure == NativeMarkdownFailure.NETWORK) {
+                    OfflineEmptyState(
+                        modifier = Modifier.fillMaxSize().padding(contentPadding),
+                        onRetry = {
+                            if (visible && active && isCurrentAccount() && page?.isCurrent != false) state.retry()
+                        },
+                    )
+                } else if (failure != null) {
                     Box(Modifier.padding(contentPadding)) {
                         GlasmioListRow(
                             title = failure,

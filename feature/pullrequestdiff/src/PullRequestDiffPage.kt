@@ -17,9 +17,11 @@ import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.DiffFileCard
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingContent
 import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
 import moe.yumeyuka.yumehub.ui.component.collaborationPagingStatus
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.pagingItems
 import moe.yumeyuka.yumehub.ui.component.rememberDiffExpansions
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
@@ -111,16 +113,30 @@ fun PullRequestDiffPage(route: PullRequestDiffRoute, account: String) {
             }
             if (!state.loading && (missingHead || state.error != null || pageError != null)) {
                 item(key = "pr-diff-retry") {
+                    val retry: () -> Unit = {
+                        if (missingHead || state.error != null || revisionChanged) viewModel.refresh()
+                        if (pageError != null) pages.retry()
+                    }
+                    val offline =
+                        if (head == null) {
+                            state.data == null && state.error?.isEmptyStateNetworkFailure() == true
+                        } else {
+                            slots.snapshot.isEmpty() && !slots.isEmptyResult &&
+                                refreshError?.isEmptyStateNetworkFailure() == true
+                        }
+                    if (offline) {
+                        OfflineEmptyState(
+                            Modifier.fillParentMaxHeight(),
+                            onRetry = { if (host.navigationEnabled) retry() },
+                        )
+                        return@item
+                    }
                     GlasmioGroupedList {
                         GlasmioListRow(
                             title = strings.WorkDetail.LoadFailed,
                             detail = strings.Common.Retry,
                             enabled = host.navigationEnabled,
-                            onClick = {
-                                if (missingHead || state.error != null || revisionChanged)
-                                    viewModel.refresh()
-                                if (pageError != null) pages.retry()
-                            },
+                            onClick = retry,
                         )
                     }
                 }

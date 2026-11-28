@@ -70,8 +70,10 @@ internal class CommitRevision(
 internal data class CommitDetailState(
     val detail: GithubCommitDetail? = null,
     val revision: CommitRevision? = null,
-    val failed: Boolean = false,
-)
+    val failure: Throwable? = null,
+) {
+    val failed: Boolean get() = failure != null
+}
 
 internal class CommitDetailViewModel(
     private val repository: CommitRepository,
@@ -99,7 +101,7 @@ internal class CommitDetailViewModel(
     fun load() {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
-            mutableState.update { it.copy(failed = false) }
+            mutableState.update { it.copy(failure = null) }
             try {
                 val detail = repository.load(account, route.owner, route.name, route.oid)
                 val previous = mutableState.value.revision
@@ -111,9 +113,9 @@ internal class CommitDetailViewModel(
             } catch (error: Exception) {
                 if (error.invalidatesCachedContent()) {
                     mutableState.value.revision?.close()
-                    mutableState.value = CommitDetailState(failed = true)
+                    mutableState.value = CommitDetailState(failure = error)
                 } else {
-                    mutableState.update { it.copy(failed = true) }
+                    mutableState.update { it.copy(failure = error) }
                 }
             }
         }

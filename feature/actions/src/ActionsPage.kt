@@ -3,6 +3,7 @@ package moe.yumeyuka.yumehub.feature.actions
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,7 +59,7 @@ internal class ActionsDetailModel(
     var loading by mutableStateOf(false)
         private set
 
-    var failed by mutableStateOf(false)
+    var failure by mutableStateOf<Throwable?>(null)
         private set
 
     private var request: kotlinx.coroutines.Job? = null
@@ -72,7 +73,7 @@ internal class ActionsDetailModel(
     var artifactPageLoading by mutableStateOf<Int?>(null)
         private set
 
-    var artifactsFailed by mutableStateOf(false)
+    var artifactFailure by mutableStateOf<Throwable?>(null)
         private set
     var artifactAppendFailed by mutableStateOf(false)
         private set
@@ -90,7 +91,7 @@ internal class ActionsDetailModel(
 
     val waitingForArtifacts: Boolean
         get() =
-            artifacts == null && !artifactsFailed && (runId != null || (detail == null && loading))
+            artifacts == null && artifactFailure == null && (runId != null || (detail == null && loading))
 
     init {
         runId?.let(::observeArtifacts)
@@ -111,7 +112,7 @@ internal class ActionsDetailModel(
 
     private fun observeArtifacts(run: Long) {
         artifactObserver?.cancel()
-        artifactsFailed = false
+        artifactFailure = null
         artifactObserver =
             viewModelScope.launch {
                 repo
@@ -122,7 +123,7 @@ internal class ActionsDetailModel(
                             artifacts = null
                             artifactFirstPage = null
                             artifactPageLoading = null
-                            artifactsFailed = true
+                            artifactFailure = state.error
                             return@collect
                         }
                         state.data?.let { first ->
@@ -134,7 +135,7 @@ internal class ActionsDetailModel(
                                 artifacts = first
                             }
                         }
-                        artifactsFailed = state.error != null
+                        artifactFailure = state.error
                     }
             }
     }
@@ -156,7 +157,7 @@ internal class ActionsDetailModel(
                 if (error.invalidatesCachedContent()) {
                     artifacts = null
                     artifactFirstPage = null
-                    artifactsFailed = true
+                    artifactFailure = error
                 } else artifactAppendFailed = true
             }
             artifactPageLoading = null
@@ -170,7 +171,7 @@ internal class ActionsDetailModel(
         val knownRun = runId
         lastAppend = append
         loading = true
-        failed = false
+        failure = null
         request = viewModelScope.launch {
             try {
                 val result =
@@ -198,9 +199,9 @@ internal class ActionsDetailModel(
                     artifacts = null
                     artifactFirstPage = null
                     artifactPageLoading = null
-                    artifactsFailed = true
+                    artifactFailure = error
                 }
-                failed = true
+                failure = error
             }
             loading = false
         }
@@ -306,6 +307,19 @@ fun ActionsPage(
                 }
             }
         }
+        if (
+            detail == null && artifacts == null && !vm.waitingForArtifacts &&
+                vm.failure?.isEmptyStateNetworkFailure() == true &&
+                vm.artifactFailure?.isEmptyStateNetworkFailure() != false
+        ) {
+            item(key = "run-offline") {
+                OfflineEmptyState(Modifier.fillParentMaxHeight()) {
+                    vm.retry()
+                    vm.retryArtifacts()
+                }
+            }
+            return@AppPage
+        }
         // Keep the first section anchored while an external run link resolves its data.
         item(key = "artifacts") {
             ListSection(strings.Release.Artifacts) {
@@ -335,7 +349,7 @@ fun ActionsPage(
                             placeholder = { ReleaseAssetPlaceholder(showTopSeparator = files.isNotEmpty()) },
                         ) {
                             when {
-                                vm.artifactsFailed && vm.canRetryArtifacts ->
+                                vm.artifactFailure != null && vm.canRetryArtifacts ->
                                     GlasmioListRow(title = strings.Activity.LoadFailed, detail = strings.Common.Retry, onClick = vm::retryArtifacts)
                                 vm.artifactAppendFailed ->
                                     GlasmioListRow(title = strings.Activity.LoadFailed, detail = strings.Common.Retry, onClick = vm::loadMoreArtifacts)
@@ -367,7 +381,7 @@ fun ActionsPage(
                             placeholder = { TitleRowPlaceholder(showTopSeparator = true) },
                         ) {
                             when {
-                                vm.failed ->
+                                vm.failure != null ->
                                     GlasmioListRow(
                                         title = strings.Activity.LoadFailed,
                                         detail = strings.Common.Retry,

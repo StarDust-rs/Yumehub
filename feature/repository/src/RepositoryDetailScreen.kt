@@ -19,6 +19,8 @@ import moe.yumeyuka.yumehub.locale.RepositoryStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EntryIcon
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.ReadingFooter
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
 import moe.yumeyuka.yumehub.ui.component.ListSection
@@ -46,6 +48,7 @@ internal fun LazyListScope.RepositoryDetailScreen(
     overviewState: RepositoryOverviewState,
     onToggleStar: () -> Unit,
     onRetryRepository: () -> Unit,
+    onRetryReadme: () -> Unit,
     onRetryOverview: () -> Unit,
     onRepositoryExternal: (String) -> Unit,
     onOpenLicense: () -> Unit,
@@ -53,7 +56,9 @@ internal fun LazyListScope.RepositoryDetailScreen(
     val loaded = state.repository
     if (loaded is RepositoryLoad.Error) {
         item(key = "repository-error") {
-            GlasmioGroupedList { RepositoryRetryRow(loaded.message, onRetryRepository) }
+            if (loaded.cause?.isEmptyStateNetworkFailure() == true) {
+                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = onRetryRepository)
+            } else GlasmioGroupedList { RepositoryRetryRow(loaded.message, onRetryRepository) }
         }
         return
     }
@@ -98,6 +103,15 @@ internal fun LazyListScope.RepositoryDetailScreen(
             )
         RepositoryDetailPage.Readme -> {
             repository?.let { repositoryLocation(strings, it, ref = currentRef) }
+            val readme = state.readme
+            if (
+                readme is RepositoryLoad.Error && readme.cause?.isEmptyStateNetworkFailure() == true
+            ) {
+                item(key = "readme-offline") {
+                    OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f), onRetry = onRetryReadme)
+                }
+                return
+            }
             repositoryReadme(
                 strings,
                 state.readme,

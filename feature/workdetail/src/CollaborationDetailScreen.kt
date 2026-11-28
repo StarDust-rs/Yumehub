@@ -24,6 +24,8 @@ import moe.yumeyuka.yumehub.ui.component.DiffExpansions
 import moe.yumeyuka.yumehub.ui.component.DiffFileCard
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
 import moe.yumeyuka.yumehub.ui.component.MutationRecoveryRow
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.PagingSlots
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
 import moe.yumeyuka.yumehub.ui.component.ListSection
@@ -55,6 +57,10 @@ internal fun LazyListScope.CollaborationDetailScreen(
     val entry = state.item
     if (state.error != null) {
         item(key = "work-detail-error") {
+            if (state.coldFailure?.isEmptyStateNetworkFailure() == true) {
+                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::retryDetail)
+                return@item
+            }
             GlasmioGroupedList {
                 GlasmioListRow(
                     title = state.error,
@@ -167,10 +173,18 @@ internal fun LazyListScope.CollaborationDetailScreen(
 
     if (entrySlots == null || entries == null) return
     val headSha = entry.head?.sha
+    val refreshError = (entries.loadState.refresh as? LoadState.Error)?.error
     if (
         entries.loadState.refresh is LoadState.Error || entries.loadState.append is LoadState.Error
     ) {
         item(key = "work-section-retry:${state.section}") {
+            if (
+                entrySlots.snapshot.isEmpty() && !entrySlots.isEmptyResult &&
+                    refreshError?.isEmptyStateNetworkFailure() == true
+            ) {
+                OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f), onRetry = entries::retry)
+                return@item
+            }
             GlasmioListRow(
                 title = LocalAppStrings.current.Common.Retry,
                 onClick = entries::retry,

@@ -26,6 +26,7 @@ import moe.yumeyuka.yumehub.locale.NotificationsStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.cardItemMotion
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
@@ -81,22 +82,17 @@ internal fun LazyListScope.NotificationsScreen(
     }
     state.loadError?.let { error ->
         val offline = !state.hasCachedContent && error.isEmptyStateNetworkFailure()
-        notificationStatus(
-            "notifications-load-error",
-            retryLabel,
-            if (offline) null else error.messageForUser(),
-            onRetryLoad,
-        )
         if (offline) {
             item(key = "notifications-offline") {
-                val labels = LocalAppStrings.current
-                EmptyState(
-                    scene = EmptyScene.Offline,
-                    title = labels.Common.NoOfflineData,
-                    description = labels.Repository.NetworkFailed,
-                    modifier = Modifier.fillParentMaxHeight(),
-                )
+                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = onRetryLoad)
             }
+        } else {
+            notificationStatus(
+                "notifications-load-error",
+                retryLabel,
+                error.messageForUser(),
+                onRetryLoad,
+            )
         }
     }
     if (

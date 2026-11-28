@@ -49,16 +49,20 @@ internal fun LazyListScope.ProfileAccountContent(
 ) {
     val content = state as? ProfileUiState.Content
     val profile = content?.profile
-    if (state != ProfileUiState.Error) {
+    if (state !is ProfileUiState.Error) {
         item(key = "profile-header") {
             ProfileHeader(profile, strings, onEditStatus, onOpenFollowing)
         }
     }
     item(key = "profile-actions") { ProfileActionCards(strings, onOpenSettings) }
-    if (state == ProfileUiState.Error || content?.refreshFailed == true) {
-        item(key = "profile-error") { ProfileRetryRow(strings.LoadFailed, onRetryProfile) }
+    if (state is ProfileUiState.Error || content?.refreshFailed == true) {
+        item(key = "profile-error") {
+            if (state is ProfileUiState.Error && state.cause.isEmptyStateNetworkFailure())
+                OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = onRetryProfile)
+            else ProfileRetryRow(strings.LoadFailed, onRetryProfile)
+        }
     }
-    if (state != ProfileUiState.Error) {
+    if (state !is ProfileUiState.Error) {
         item(key = "profile-details") { ProfileDetailsSection(profile, strings) }
         item(key = "profile-collections") {
             ProfileCollectionsCard(

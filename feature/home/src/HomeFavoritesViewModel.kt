@@ -35,7 +35,7 @@ internal sealed interface HomeFavoritesState {
     data class Content(val repositories: List<RepositoryDto>, val refreshFailed: Boolean = false) :
         HomeFavoritesState
 
-    data object Error : HomeFavoritesState
+    data class Error(val cause: Throwable) : HomeFavoritesState
 }
 
 internal data class HomeFavoritesDraft(
@@ -277,7 +277,7 @@ internal class HomeFavoritesViewModel(
     }
 
     private fun CachedDataState<List<RepositoryDto>>.toUiState(): HomeFavoritesState {
-        val base = data ?: return if (error != null) HomeFavoritesState.Error else HomeFavoritesState.Loading
+        val base = data ?: return error?.let { HomeFavoritesState.Error(it) } ?: HomeFavoritesState.Loading
         // 已确认的仓库列表来自资源；详情页读回的 ID 不替代列表快照。
         val desiredIds = coordinator?.current(pinsKey)?.takeIf { it.phase == WritePhase.PENDING }?.desired
         val repositories =

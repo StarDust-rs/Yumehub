@@ -33,7 +33,7 @@ internal sealed interface ProfileUiState {
         val statusPhase: WritePhase = WritePhase.IDLE,
     ) : ProfileUiState
 
-    data object Error : ProfileUiState
+    data class Error(val cause: Throwable) : ProfileUiState
 }
 
 internal data class StatusEditorState(
@@ -369,8 +369,9 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
     }
 
     private fun CachedDataState<ProfileDto>.toUiState(): ProfileUiState {
-        if (error is moe.yumeyuka.yumehub.data.repository.ProfileUnavailableException)
-            return ProfileUiState.Error
+        val failure = error
+        if (failure is moe.yumeyuka.yumehub.data.repository.ProfileUnavailableException)
+            return ProfileUiState.Error(failure)
         val statusWrite = coordinator?.current(statusKey)
         val statusOverride = statusWrite?.visible
         val projectedData = data?.let { profile ->
@@ -383,6 +384,6 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
                 error != null,
                 statusPhase = statusWrite?.phase ?: WritePhase.IDLE,
             )
-        } ?: if (error != null) ProfileUiState.Error else ProfileUiState.Loading
+        } ?: failure?.let { ProfileUiState.Error(it) } ?: ProfileUiState.Loading
     }
 }

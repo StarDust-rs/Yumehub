@@ -33,6 +33,8 @@ import moe.yumeyuka.yumehub.locale.AppStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.ListSection
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.RepositoryRow
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
@@ -144,7 +146,10 @@ fun HomePage(
         }
         item(key = "home-favorites") {
             ListSection(strings.Favorites) {
-                if (state == HomeFavoritesState.Error || favorites?.refreshFailed == true) {
+                val failure = (state as? HomeFavoritesState.Error)?.cause
+                if (failure?.isEmptyStateNetworkFailure() == true) {
+                    OfflineEmptyState(onRetry = viewModel::retry)
+                } else if (failure != null || favorites?.refreshFailed == true) {
                     GlasmioListRow(
                         title = strings.FavoritesLoadFailed,
                         detail = retry,

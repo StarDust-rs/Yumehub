@@ -29,6 +29,7 @@ import moe.yumeyuka.yumehub.data.api.dto.UserDto
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingContent
 import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
@@ -126,7 +127,7 @@ fun ExplorePage(
             val coldFailure = (events.loadState.refresh as? LoadState.Error)?.error
             val scene = when {
                 slots.snapshot.isNotEmpty() -> null
-                coldFailure?.isEmptyStateNetworkFailure() == true -> EmptyScene.Offline
+                !slots.isEmptyResult && coldFailure?.isEmptyStateNetworkFailure() == true -> EmptyScene.Offline
                 options == null -> if (settingsFailed) EmptyScene.Inbox else null
                 filters.isEmpty() || slots.isEmptyResult || coldFailure != null ->
                     if (filters.size < FeedFilter.entries.size) EmptyScene.Search else EmptyScene.Inbox
@@ -134,13 +135,16 @@ fun ExplorePage(
             }
             if (scene != null) {
                 item(key = "explore-feed-empty") {
-                    EmptyState(
-                        scene = scene,
-                        title = if (scene == EmptyScene.Offline) strings.Common.NoOfflineData else strings.Explore.EmptyFeed,
-                        description = if (scene == EmptyScene.Offline) strings.Repository.NetworkFailed else null,
-                        modifier = Modifier.fillParentMaxHeight(),
-                        verticalBias = -0.1f,
-                    )
+                    if (scene == EmptyScene.Offline) {
+                        OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = events::retry)
+                    } else {
+                        EmptyState(
+                            scene = scene,
+                            title = strings.Explore.EmptyFeed,
+                            modifier = Modifier.fillParentMaxHeight(),
+                            verticalBias = -0.1f,
+                        )
+                    }
                 }
             }
             if (options == null || filters.isEmpty()) return@AppPage

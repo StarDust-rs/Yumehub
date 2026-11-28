@@ -45,7 +45,7 @@ internal class FollowViewModel(
 
 internal data class UserProfileState(
     val profile: ProfileDto? = null,
-    val failed: Boolean = false,
+    val failure: Throwable? = null,
     val unavailable: Boolean = false,
     val following: Boolean? = null,
     val followSubmitting: Boolean = false,
@@ -162,7 +162,7 @@ internal class UserProfileViewModel(
         if (loadJob?.isActive == true) return
         readmeJob?.cancel()
         loadJob = viewModelScope.launch {
-            mutableState.update { it.copy(failed = false) }
+            mutableState.update { it.copy(failure = null) }
             try {
                 if (repository.account != account) throw CancellationException("Account changed")
                 if (login.isBlank() && nodeId == null) throw ProfileUnavailableException()
@@ -236,8 +236,8 @@ internal class UserProfileViewModel(
             } catch (_: ProfileUnavailableException) {
                 confirmedProfile = null
                 mutableState.update { UserProfileState(unavailable = true) }
-            } catch (_: Exception) {
-                mutableState.update { it.copy(failed = true) }
+            } catch (error: Exception) {
+                mutableState.update { it.copy(failure = error) }
             }
         }
     }

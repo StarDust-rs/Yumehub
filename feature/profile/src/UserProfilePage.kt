@@ -5,11 +5,14 @@ import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
 import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
@@ -82,12 +85,14 @@ fun UserProfilePage(
         },
     ) {
         val current = state.profile
-        if (state.failed || state.unavailable) {
+        if (state.failure != null || state.unavailable) {
             item(key = "profile-error") {
-                ProfileRetryRow(strings.Profile.LoadFailed, viewModel::load)
+                if (current == null && state.failure?.isEmptyStateNetworkFailure() == true)
+                    OfflineEmptyState(Modifier.fillParentMaxHeight(), onRetry = viewModel::load)
+                else ProfileRetryRow(strings.Profile.LoadFailed, viewModel::load)
             }
         }
-        if (current != null || !state.failed && !state.unavailable) {
+        if (current != null || state.failure == null && !state.unavailable) {
             item(key = "profile-header") {
                 ProfileHeader(
                     current,

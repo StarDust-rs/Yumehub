@@ -3,7 +3,6 @@ package moe.yumeyuka.yumehub.ui.component
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier
 import androidx.paging.LoadState
-import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import moe.yumeyuka.yumehub.data.repository.GithubPageException
@@ -18,17 +17,25 @@ fun LazyListScope.collaborationPagingStatus(
     emptyScene: EmptyScene = EmptyScene.Inbox,
     emptyVerticalBias: Float = -0.1f,
 ) {
-    val offline = slots.snapshot.isEmpty() &&
+    if (!emptyPlaceholder) return
+    val offline = !slots.isEmptyResult && slots.snapshot.isEmpty() &&
         (slots.items.loadState.refresh as? LoadState.Error)?.error?.isEmptyStateNetworkFailure() == true
-    if ((slots.isEmptyResult || offline) && emptyPlaceholder) {
+    if (slots.isEmptyResult || offline) {
         item(key = "collaboration-page-empty") {
-            EmptyState(
-                scene = if (offline) EmptyScene.Offline else emptyScene,
-                title = if (offline) LocalAppStrings.current.Repository.NetworkFailed
-                    else emptyMessage ?: "暂无$title",
-                modifier = Modifier.fillParentMaxHeight(),
-                verticalBias = emptyVerticalBias,
-            )
+            if (offline) {
+                OfflineEmptyState(
+                    modifier = Modifier.fillParentMaxHeight(),
+                    verticalBias = emptyVerticalBias,
+                    onRetry = slots.items::retry,
+                )
+            } else {
+                EmptyState(
+                    scene = emptyScene,
+                    title = emptyMessage ?: "暂无$title",
+                    modifier = Modifier.fillParentMaxHeight(),
+                    verticalBias = emptyVerticalBias,
+                )
+            }
         }
     }
 }

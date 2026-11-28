@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -33,8 +34,28 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import moe.yumeyuka.yumehub.locale.LocalAppStrings
 
 enum class EmptyScene { Inbox, Search, Done, Offline }
+
+@Composable
+fun OfflineEmptyState(
+    modifier: Modifier = Modifier,
+    verticalBias: Float = -0.1f,
+    onRetry: (() -> Unit)? = null,
+) {
+    val strings = LocalAppStrings.current
+    EmptyState(
+        scene = EmptyScene.Offline,
+        title = strings.Common.NoOfflineData,
+        description = strings.Repository.NetworkFailed,
+        modifier = modifier,
+        verticalBias = verticalBias,
+        action = onRetry?.let { retry ->
+            { TextButton(onClick = retry) { Text(strings.Common.Retry) } }
+        },
+    )
+}
 
 @Composable
 fun EmptyState(
@@ -43,6 +64,7 @@ fun EmptyState(
     description: String? = null,
     modifier: Modifier = Modifier,
     verticalBias: Float = -0.1f,
+    action: (@Composable () -> Unit)? = null,
 ) {
     val colors = GlasmioTheme.colors
     Box(
@@ -67,6 +89,7 @@ fun EmptyState(
                     color = colors.secondaryContent,
                 )
             }
+            action?.invoke()
         }
     }
 }

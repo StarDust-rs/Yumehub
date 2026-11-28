@@ -9,8 +9,13 @@ package moe.yumeyuka.yumehub.ui.navigation
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -58,9 +63,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.flow.StateFlow
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.LocalMarkdownCardRetention
 import moe.yumeyuka.yumehub.ui.component.LocalMarkdownRenderer
 import moe.yumeyuka.yumehub.ui.component.LocalMarkdownSelectionHosted
-import moe.yumeyuka.yumehub.ui.component.LocalMarkdownCardRetention
 import moe.yumeyuka.yumehub.ui.component.MarkdownCardRetention
 import moe.yumeyuka.yumehub.ui.component.recordBackdropSource
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -74,8 +79,7 @@ data class PagingRevalidationBinding(
     val onRetry: () -> Unit,
 )
 
-val LocalPagingRevalidation =
-    staticCompositionLocalOf<PagingRevalidationBinding?> { null }
+val LocalPagingRevalidation = staticCompositionLocalOf<PagingRevalidationBinding?> { null }
 
 /** 页面内容统一外边距；分组行仍保留 Glasmio 的 16dp 内部对齐。 */
 private val PageHorizontalPadding = 12.dp
@@ -125,22 +129,9 @@ internal fun AppListPage(
     backgroundColor: Color? = null,
     contentHeader: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable () -> Unit)? = null,
+    viewportContent: (@Composable ColumnScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    val active = LocalAppPageHost.current?.isCurrent != false
-    val routeState = LocalAppPageState.current
-    val section = remember(routeState, listState) { routeState?.contentStateKey(listState) }
-    val sections = rememberSaveableStateHolder()
-    val savedSections = rememberSaveable { arrayListOf<String>() }
-    DisposableEffect(section) {
-        if (section != null) {
-            savedSections.remove(section)
-            savedSections.add(section)
-            if (savedSections.size > MaxKeyedListStates)
-                sections.removeState(savedSections.removeAt(0))
-        }
-        onDispose {}
-    }
     val scrollBehavior =
         key(showTitle) {
             if (showTitle) {
@@ -156,7 +147,6 @@ internal fun AppListPage(
             }
         }
     val colors = GlasmioTheme.colors
-    val markdownRenderer = LocalMarkdownRenderer.current
     val pageBackground = backgroundColor ?: colors.groupedBackground
     val backdrop = LocalPageBackdrop.current ?: rememberLayerBackdrop()
     var bottomContentHeight by remember { mutableIntStateOf(0) }
@@ -166,8 +156,6 @@ internal fun AppListPage(
     val bottomClearance =
         if (bottomContent == null) 0.dp else with(density) { bottomContentHeight.toDp() }
     val barState = scrollBehavior.state
-    val onOverscrollOffsetChanged: (Float) -> Unit =
-        remember(barState) { { barState.overscrollOffset = it } }
     // 短列表可先折叠顶栏而不移动首项；此时仍需要顶栏遮罩。
     val isContentScrolled by
         remember(listState, barState) {
@@ -177,9 +165,11 @@ internal fun AppListPage(
                     barState.overscrollOffset < -1f
             }
         }
+    val markdownCards =
+        if (viewportContent == null) remember(listState) { MarkdownCardRetention() } else null
     CompositionLocalProvider(
         LocalContentColor provides colors.content,
-        LocalMarkdownCardRetention provides remember(listState) { MarkdownCardRetention() },
+        LocalMarkdownCardRetention provides markdownCards,
     ) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
@@ -232,17 +222,52 @@ internal fun AppListPage(
                     )
                 }
             Box(Modifier.fillMaxSize()) {
-                ScrollingListHeader(
-                    listState = listState,
-                    horizontalPadding = horizontalPadding,
-                    header = contentHeader,
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .recordBackdropSource(backdrop)
-                            .trackBackdropPosition(backdrop)
-                            .background(pageBackground)
-                            .glasmioAdaptiveContent()
-                            .then(
+                val bodyModifier =
+                    Modifier.fillMaxSize()
+                        .recordBackdropSource(backdrop)
+                        .trackBackdropPosition(backdrop)
+                        .background(pageBackground)
+                        .glasmioAdaptiveContent()
+                if (viewportContent != null) {
+                    Column(
+                        bodyModifier
+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                            // Dispatch drags on blank space to the top bar without moving the body.
+                            .scrollable(
+                                state = rememberScrollableState { 0f },
+                                orientation = Orientation.Vertical,
+                                enabled = LocalAppPageHost.current?.isCurrent != false,
+                            )
+                            .padding(padding),
+                        content = viewportContent,
+                    )
+                } else {
+                    val active = LocalAppPageHost.current?.isCurrent != false
+                    val markdownRenderer = LocalMarkdownRenderer.current
+                    val routeState = LocalAppPageState.current
+                    val section =
+                        remember(routeState, listState) {
+                            routeState?.contentStateKey(listState)
+                        }
+                    val sections = rememberSaveableStateHolder()
+                    val savedSections = rememberSaveable { arrayListOf<String>() }
+                    DisposableEffect(section) {
+                        if (section != null) {
+                            savedSections.remove(section)
+                            savedSections.add(section)
+                            if (savedSections.size > MaxKeyedListStates)
+                                sections.removeState(savedSections.removeAt(0))
+                        }
+                        onDispose {}
+                    }
+                    val onOverscrollOffsetChanged: (Float) -> Unit =
+                        remember(barState) { { barState.overscrollOffset = it } }
+                    ScrollingListHeader(
+                        listState = listState,
+                        horizontalPadding = horizontalPadding,
+                        header = contentHeader,
+                        modifier =
+                            bodyModifier.then(
                                 if (contentHeader != null)
                                     Modifier.overScrollVertical(
                                             onOffsetChanged = onOverscrollOffsetChanged,
@@ -250,94 +275,103 @@ internal fun AppListPage(
                                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                                 else Modifier,
                             ),
-                ) { headerHeight ->
-                    val body: @Composable () -> Unit = {
-                        val drawList: @Composable (Modifier, LazyListScope.() -> Unit) -> Unit =
-                            { listModifier, rows ->
-                                val binding = LocalPagingRevalidation.current
-                                val syncState = binding?.state?.collectAsStateWithLifecycle()?.value
-                                LazyColumn(
-                                    state = listState,
-                                    modifier =
-                                        listModifier
-                                            .fillMaxSize()
-                                            .then(
-                                                if (contentHeader == null)
-                                                    Modifier.overScrollVertical(
-                                                            onOffsetChanged =
-                                                                onOverscrollOffsetChanged,
-                                                        )
-                                                        .nestedScroll(
-                                                            scrollBehavior.nestedScrollConnection,
-                                                        )
-                                                else Modifier,
-                                            ),
-                                    contentPadding = padding,
-                                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
-                                    userScrollEnabled = active,
-                                    overscrollEffect = null,
-                                ) {
-                                    if (contentHeader != null) {
-                                        item(
-                                            key = ScrollingContentHeaderKey,
-                                            contentType = ScrollingContentHeaderKey,
+                    ) { headerHeight ->
+                        val body: @Composable () -> Unit = {
+                            val drawList: @Composable (Modifier, LazyListScope.() -> Unit) -> Unit =
+                                { listModifier, rows ->
+                                    val binding = LocalPagingRevalidation.current
+                                    val syncState =
+                                        binding?.state?.collectAsStateWithLifecycle()?.value
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier =
+                                            listModifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (contentHeader == null)
+                                                        Modifier.overScrollVertical(
+                                                                onOffsetChanged =
+                                                                    onOverscrollOffsetChanged,
+                                                            )
+                                                            .nestedScroll(
+                                                                scrollBehavior
+                                                                    .nestedScrollConnection,
+                                                            )
+                                                    else Modifier,
+                                                ),
+                                        contentPadding = padding,
+                                        verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                                        userScrollEnabled = active,
+                                        overscrollEffect = null,
+                                    ) {
+                                        if (contentHeader != null) {
+                                            item(
+                                                key = ScrollingContentHeaderKey,
+                                                contentType = ScrollingContentHeaderKey,
+                                            ) {
+                                                Spacer(Modifier.fillMaxWidth().height(headerHeight))
+                                            }
+                                        }
+                                        if (
+                                            syncState is RevalidationState.Failed && binding != null
                                         ) {
-                                            Spacer(Modifier.fillMaxWidth().height(headerHeight))
-                                        }
-                                    }
-                                    if (syncState is RevalidationState.Failed && binding != null) {
-                                        item(key = "paging-cache-sync-failed") {
-                                            val common = LocalAppStrings.current.Common
-                                            GlasmioGroupedList {
-                                                GlasmioListRow(
-                                                    title = common.CacheSyncFailed,
-                                                    detail = common.Retry,
-                                                    showDisclosure = false,
-                                                    onClick = binding.onRetry,
-                                                )
+                                            item(key = "paging-cache-sync-failed") {
+                                                val common = LocalAppStrings.current.Common
+                                                GlasmioGroupedList {
+                                                    GlasmioListRow(
+                                                        title = common.CacheSyncFailed,
+                                                        detail = common.Retry,
+                                                        showDisclosure = false,
+                                                        onClick = binding.onRetry,
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                    rows()
-                                }
-                            }
-                        if (markdownRenderer?.supportsHostedSelection == true) {
-                            val upstream = LocalBringIntoViewSpec.current
-                            val currentPadding = rememberUpdatedState(padding)
-                            val currentDensity = rememberUpdatedState(LocalDensity.current)
-                            val readingSpec =
-                                remember(upstream) {
-                                    ReadingBringIntoViewSpec(
-                                        upstream = upstream,
-                                        topPaddingPx = {
-                                            with(currentDensity.value) {
-                                                currentPadding.value.calculateTopPadding().toPx()
-                                            }
-                                        },
-                                        bottomPaddingPx = {
-                                            with(currentDensity.value) {
-                                                currentPadding.value.calculateBottomPadding().toPx()
-                                            }
-                                        },
-                                    )
-                                }
-                            CompositionLocalProvider(
-                                LocalMarkdownSelectionHosted provides true,
-                                LocalBringIntoViewSpec provides readingSpec,
-                            ) {
-                                markdownRenderer.SelectionHost(
-                                    active = active,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) { child ->
-                                    drawList(child) {
-                                        content(ReadingLazyListScope(this, upstream))
+                                        rows()
                                     }
                                 }
-                            }
-                        } else drawList(Modifier, content)
+                            if (markdownRenderer?.supportsHostedSelection == true) {
+                                val upstream = LocalBringIntoViewSpec.current
+                                val currentPadding = rememberUpdatedState(padding)
+                                val currentDensity = rememberUpdatedState(LocalDensity.current)
+                                val readingSpec =
+                                    remember(upstream) {
+                                        ReadingBringIntoViewSpec(
+                                            upstream = upstream,
+                                            topPaddingPx = {
+                                                with(currentDensity.value) {
+                                                    currentPadding.value
+                                                        .calculateTopPadding()
+                                                        .toPx()
+                                                }
+                                            },
+                                            bottomPaddingPx = {
+                                                with(currentDensity.value) {
+                                                    currentPadding.value
+                                                        .calculateBottomPadding()
+                                                        .toPx()
+                                                }
+                                            },
+                                        )
+                                    }
+                                CompositionLocalProvider(
+                                    LocalMarkdownSelectionHosted provides true,
+                                    LocalBringIntoViewSpec provides readingSpec,
+                                ) {
+                                    markdownRenderer.SelectionHost(
+                                        active = active,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { child ->
+                                        drawList(child) {
+                                            content(ReadingLazyListScope(this, upstream))
+                                        }
+                                    }
+                                }
+                            } else drawList(Modifier, content)
+                        }
+                        if (section != null) sections.SaveableStateProvider(section, body)
+                        else key(listState) { body() }
                     }
-                    if (section != null) sections.SaveableStateProvider(section, body)
-                    else key(listState) { body() }
                 }
                 if (bottomContent != null) {
                     CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {

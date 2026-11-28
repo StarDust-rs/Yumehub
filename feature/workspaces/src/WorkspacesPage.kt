@@ -2,15 +2,18 @@ package moe.yumeyuka.yumehub.feature.workspaces
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,10 +23,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
@@ -41,12 +44,13 @@ import java.time.Instant
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.repository.WorkspaceCommit
 import moe.yumeyuka.yumehub.data.repository.WorkspaceEntry
-import moe.yumeyuka.yumehub.locale.WorkspacesStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.EmptyScene
-import moe.yumeyuka.yumehub.ui.component.CommitSummary
-import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.locale.WorkspacesStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.CommitSummary
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.placeholders.PlaceholderTokens
 import moe.yumeyuka.yumehub.ui.component.placeholders.WorkspaceCommitPlaceholder
@@ -55,9 +59,10 @@ import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
+import moe.yumeyuka.yumehub.ui.navigation.LocalSkeletonEntrance
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -118,10 +123,17 @@ fun WorkspacesPage(
     if (state.path.isNotEmpty()) {
         AppBackHandler { if (host.navigationEnabled) viewModel.navigateUp() }
     }
+    val pageState = LocalAppPageState.current
+    val directoryScroll =
+        if (pageState != null) {
+            remember(pageState, currentRef, state.path) {
+                pageState.listState("workspaces-tree:$currentRef:${state.path}")
+            }
+        } else key(currentRef, state.path) { rememberLazyListState() }
     AppPage(
         title = strings.Title,
         onBack = { if (!viewModel.navigateUp()) host.onBack() },
-        itemSpacing = 0.dp,
+        listState = directoryScroll,
         actions = {
             val failed =
                 (route.gitObject != null || route.license) &&
@@ -159,27 +171,29 @@ fun WorkspacesPage(
                     },
             )
         },
-    ) {
-        workspacesScreen(
-            state = state,
-            strings = strings,
-            enabled = host.navigationEnabled,
-            branchEpoch = branchEpoch,
-            onRetryEntries = viewModel::retry,
-            onRetryCommit = { if (host.navigationEnabled) viewModel.retryCommit() },
-            onOpenCommitHistory = {
-                val commit = state.commit
-                if (host.navigationEnabled && commit is WorkspacesLoad.Ready)
-                    commit.value?.oid?.let {
-                        open("https://github.com/${route.owner}/${route.name}/commit/$it")
-                    }
-            },
-            onOpenDirectory = { if (host.navigationEnabled) viewModel.openDirectory(it) },
-            onOpenFile = { path, name, submoduleGitUrl ->
-                if (host.navigationEnabled) viewModel.openFile(path, name, submoduleGitUrl)
-            },
-        )
-    }
+        viewportContent = {
+            WorkspacesScreen(
+                state = state,
+                strings = strings,
+                enabled = host.navigationEnabled,
+                branchEpoch = branchEpoch,
+                directoryScroll = directoryScroll,
+                onRetryEntries = viewModel::retry,
+                onRetryCommit = { if (host.navigationEnabled) viewModel.retryCommit() },
+                onOpenCommitHistory = {
+                    val commit = state.commit
+                    if (host.navigationEnabled && commit is WorkspacesLoad.Ready)
+                        commit.value?.oid?.let {
+                            open("https://github.com/${route.owner}/${route.name}/commit/$it")
+                        }
+                },
+                onOpenDirectory = { if (host.navigationEnabled) viewModel.openDirectory(it) },
+                onOpenFile = { path, name, submoduleGitUrl ->
+                    if (host.navigationEnabled) viewModel.openFile(path, name, submoduleGitUrl)
+                },
+            )
+        },
+    )
     WorkspaceBranchSheet(
         visible = branchPickerVisible,
         branches = branches,
@@ -195,90 +209,122 @@ fun WorkspacesPage(
     )
 }
 
-private fun LazyListScope.workspacesScreen(
+@Composable
+private fun ColumnScope.WorkspacesScreen(
     state: WorkspacesUiState,
     strings: WorkspacesStrings,
     enabled: Boolean,
     branchEpoch: Int,
+    directoryScroll: LazyListState,
     onRetryEntries: () -> Unit,
     onRetryCommit: () -> Unit,
     onOpenCommitHistory: () -> Unit,
     onOpenDirectory: (String) -> Unit,
     onOpenFile: (String, String, String?) -> Unit,
 ) {
-    val directoryError =
-        (state.repository as? WorkspacesLoad.Error)?.message
-            ?: (state.entries as? WorkspacesLoad.Error)?.message
-            ?: (state.entries as? WorkspacesLoad.Ready)?.refreshError
-    if (directoryError != null) {
-        item(key = "workspace-directory-error") {
+    val directory = remember(branchEpoch, state.path) { branchEpoch to state.path }
+    var previousDirectory by remember { mutableStateOf(directory) }
+    val directoryChanged = previousDirectory != directory
+    if (directoryChanged) SideEffect { previousDirectory = directory }
+    val directoryEntrance = directoryChanged || LocalSkeletonEntrance.current?.presented == false
+    // Keep the last visible height even when a directory fails and the card leaves composition.
+    val frameHeight = remember { intArrayOf(0) }
+    val failure =
+        (state.repository as? WorkspacesLoad.Error) ?: (state.entries as? WorkspacesLoad.Error)
+    val directoryError = failure?.message ?: (state.entries as? WorkspacesLoad.Ready)?.refreshError
+    val offline = failure?.networkFailure == true
+    val hasTree = failure == null
+    val scrollingEnabled = LocalAppPageHost.current?.isCurrent != false
+    Column(
+        Modifier.layout { measurable, constraints ->
+                // Leave a row for the tree; in very short windows share space with the header.
+                val reserve =
+                    if (hasTree || offline)
+                        minOf(
+                            PlaceholderTokens.ListRowHeight.roundToPx(),
+                            constraints.maxHeight / 2,
+                        )
+                    else 0
+                val header =
+                    measurable.measure(
+                        constraints.copy(maxHeight = constraints.maxHeight - reserve),
+                    )
+                layout(header.width, header.height) { header.placeRelative(0, 0) }
+            }
+            .verticalScroll(rememberScrollState(), enabled = scrollingEnabled),
+    ) {
+        if (directoryError != null && !offline) {
             GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
                 WorkspaceRetryRow(directoryError, onRetryEntries)
             }
         }
-    }
-    if (state.repository is WorkspacesLoad.Error) return
-    item(key = "workspaces-commit") {
-        GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
-            key(branchEpoch, state.path) {
-                CommitBlock(
-                    state = state,
-                    strings = strings,
-                    enabled = enabled,
-                    onRetry = onRetryCommit,
-                    onOpenHistory = onOpenCommitHistory,
-                )
+        if (state.repository !is WorkspacesLoad.Error) {
+            GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
+                key(branchEpoch, state.path) {
+                    CommitBlock(
+                        state = state,
+                        strings = strings,
+                        enabled = enabled,
+                        onRetry = onRetryCommit,
+                        onOpenHistory = onOpenCommitHistory,
+                    )
+                }
             }
         }
     }
-    if (state.entries is WorkspacesLoad.Error) return
-    item(key = "workspaces-directory") {
-        val density = LocalDensity.current
-        val viewportHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-        // Sample the displayed frame on navigation, including an interrupted resize.
-        val frameHeight = remember { intArrayOf(0) }
-        GlasmioGroupedList {
-            Column(Modifier.onSizeChanged { frameHeight[0] = it.height }) {
-                key(branchEpoch, state.path) {
-                    val heldHeight = remember { frameHeight[0] }
-                    val rowHeight = PlaceholderTokens.ListRowHeight
-                    val placeholderHeight = with(density) {
-                        if (heldHeight > 0) heldHeight.toDp() else rowHeight * 4
-                    }.coerceAtMost(viewportHeight)
-                    val ready = state.entries as? WorkspacesLoad.Ready
-                    SkeletonSwap(
-                        loading = state.entries is WorkspacesLoad.Loading,
-                        // Only initial route entry forces a skeleton; cached directory switches render directly.
-                        placeholder = {
-                            Column(Modifier.height(placeholderHeight)) {
-                                repeat(kotlin.math.ceil(placeholderHeight / rowHeight).toInt()) {
-                                    WorkspacePlaceholderRow(showTopSeparator = it > 0)
-                                }
-                            }
-                        },
-                    ) {
-                        if (ready != null && ready.value.isNotEmpty()) {
-                            val scroll = LocalAppPageState.current
-                                ?.listState("workspaces-tree:${state.ref}:${state.path}")
-                                ?: rememberLazyListState()
-                            LazyColumn(Modifier.heightIn(max = viewportHeight), state = scroll) {
-                                itemsIndexed(ready.value, key = { _, entry -> entry.path }) { index, entry ->
-                                    WorkspaceRow(
-                                        entry = entry,
-                                        updatedAt = if (entry.directory) null else workspaceRelativeTime(state.updatedAt[entry.path], strings),
-                                        enabled = enabled,
-                                        showTopSeparator = index > 0,
-                                        onClick = {
-                                            if (entry.directory) onOpenDirectory(entry.path)
-                                            else onOpenFile(entry.path, entry.name, entry.submoduleGitUrl)
-                                        },
-                                    )
-                                }
-                            }
-                        } else if (ready != null && directoryError == null) {
-                            EmptyState(scene = EmptyScene.Inbox, title = strings.Empty)
+    if (!hasTree) {
+        if (offline) {
+            OfflineEmptyState(
+                modifier =
+                    Modifier.weight(1f)
+                        .verticalScroll(rememberScrollState(), enabled = scrollingEnabled),
+                onRetry = onRetryEntries,
+            )
+        }
+        return
+    }
+    val density = LocalDensity.current
+    GlasmioGroupedList(
+        Modifier.weight(1f, fill = false).onSizeChanged { frameHeight[0] = it.height },
+    ) {
+        key(branchEpoch, state.path) {
+            val heldHeight = remember { frameHeight[0] }
+            val rowHeight = PlaceholderTokens.ListRowHeight
+            val placeholderHeight =
+                if (heldHeight > 0) with(density) { heldHeight.toDp() } else rowHeight * 4
+            SkeletonSwap(
+                loading = state.entries is WorkspacesLoad.Loading,
+                entrance = directoryEntrance,
+                animateLargeHeightChanges = true,
+                placeholder = {
+                    Column(Modifier.height(placeholderHeight)) {
+                        repeat(kotlin.math.ceil(placeholderHeight / rowHeight).toInt()) {
+                            WorkspacePlaceholderRow(showTopSeparator = it > 0)
                         }
                     }
+                },
+            ) {
+                val entries = (state.entries as? WorkspacesLoad.Ready)?.value ?: return@SkeletonSwap
+                if (entries.isNotEmpty()) {
+                    LazyColumn(state = directoryScroll, userScrollEnabled = scrollingEnabled) {
+                        itemsIndexed(entries, key = { _, entry -> entry.path }) { index, entry ->
+                            WorkspaceRow(
+                                entry = entry,
+                                updatedAt =
+                                    if (entry.directory) null
+                                    else
+                                        workspaceRelativeTime(state.updatedAt[entry.path], strings),
+                                enabled = enabled,
+                                showTopSeparator = index > 0,
+                                onClick = {
+                                    if (entry.directory) onOpenDirectory(entry.path)
+                                    else onOpenFile(entry.path, entry.name, entry.submoduleGitUrl)
+                                },
+                            )
+                        }
+                    }
+                } else if (directoryError == null) {
+                    EmptyState(scene = EmptyScene.Inbox, title = strings.Empty)
                 }
             }
         }

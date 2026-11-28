@@ -18,6 +18,7 @@ import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingSlotKeys
 import moe.yumeyuka.yumehub.ui.component.cardItemMotion
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingCard
@@ -121,6 +122,12 @@ private fun LazyListScope.commitHistoryItems(
     onLoadMore: () -> Unit,
     onOpenCommit: (String) -> Unit,
 ) {
+    if (!state.hasSnapshot && state.error?.networkFailure == true) {
+        item(key = "commit-history-offline") {
+            OfflineEmptyState(modifier = Modifier.fillParentMaxHeight(), onRetry = onRetry)
+        }
+        return
+    }
     when {
         state.error != null && state.commits.isEmpty() -> Unit
         state.hasSnapshot && state.commits.isEmpty() ->
@@ -150,7 +157,7 @@ private fun LazyListScope.commitHistoryItems(
                 }
             }
     }
-    val failure = state.error ?: state.loadMoreError
+    val failure = state.error?.message ?: state.loadMoreError
     if (failure != null) {
         item(key = "commit-history-retry") {
             GlasmioGroupedList { WorkspaceRetryRow(failure, onRetry) }

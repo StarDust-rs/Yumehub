@@ -28,6 +28,7 @@ import kotlinx.serialization.json.Json
 import moe.yumeyuka.yumehub.data.repository.WorkspaceCommitDraft
 import moe.yumeyuka.yumehub.data.repository.WorkspaceFileDraft
 import moe.yumeyuka.yumehub.data.cache.CacheTag
+import moe.yumeyuka.yumehub.data.cache.CachedResource
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.cache.MutationKey
 import moe.yumeyuka.yumehub.data.cache.MutationKind
@@ -49,6 +50,7 @@ import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
 import moe.yumeyuka.yumehub.locale.WorkspacesStrings
 import moe.yumeyuka.yumehub.locale.CurrentAppStrings
 import moe.yumeyuka.yumehub.ui.component.codeLanguageForFilename
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import moe.yumeyuka.yumehub.ui.navigation.EditorSession
 import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
@@ -63,8 +65,16 @@ internal sealed interface WorkspacesLoad<out T> {
         val refreshError: String? = null,
     ) : WorkspacesLoad<T>
 
-    data class Error(val message: String) : WorkspacesLoad<Nothing>
+    data class Error(val message: String, val networkFailure: Boolean = false) : WorkspacesLoad<Nothing>
 }
+
+private suspend fun <T : Any> CachedResource<T>.awaitOrCached(force: Boolean, loader: suspend () -> T): T =
+    try {
+        await(force, loader)
+    } catch (error: Exception) {
+        if (!error.isEmptyStateNetworkFailure()) throw error
+        cached ?: throw error
+    }
 
 internal data class WorkspacesUiState(
     val repository: WorkspacesLoad<String> = WorkspacesLoad.Loading,
@@ -277,7 +287,7 @@ internal class WorkspacesViewModel(
                         } to linked?.repositoryUrl
                     } else {
                         val details =
-                            contentRepository.details(account, route.owner, route.name).await(
+                            contentRepository.details(account, route.owner, route.name).awaitOrCached(
                                 force,
                             ) {
                                 contentRepository.loadDetails(account, route.owner, route.name)
@@ -321,7 +331,7 @@ internal class WorkspacesViewModel(
                 if (generation == accountGeneration && isCurrentAccount(account)) {
                     mutableUiState.value =
                         mutableUiState.value.copy(
-                            repository = WorkspacesLoad.Error(error.readErrorMessage()),
+                            repository = WorkspacesLoad.Error(error.readErrorMessage(), error.isEmptyStateNetworkFailure()),
                         )
                 }
             }
@@ -418,7 +428,7 @@ internal class WorkspacesViewModel(
                             (mutableUiState.value.entries as? WorkspacesLoad.Ready)?.copy(
                                 refreshing = false,
                                 refreshError = error.readErrorMessage(),
-                            ) ?: WorkspacesLoad.Error(error.readErrorMessage()),
+                            ) ?: WorkspacesLoad.Error(error.readErrorMessage(), error.isEmptyStateNetworkFailure()),
                     )
             }
         }
@@ -726,26 +736,17 @@ internal class WorkspacesViewModel(
             session.fileReadStatus = EditorFileReadStatus.Loading
             fileJob = viewModelScope.launch {
                 try {
+                    val resource = contentRepository.preview(account, route.owner, route.name, ref, targetPath)
                     val preview =
                         withTimeoutOrNull(RequestTimeoutMillis) {
-                            contentRepository
-                                .preview(account, route.owner, route.name, ref, targetPath)
-                                .await(
-                                    force,
-                                ) {
-                                    workspacesRepository.loadPreview(
-                                        account,
-                                        route.owner,
-                                        route.name,
-                                        ref,
-                                        targetPath,
-                                    )
-                                }
-                        } ?: throw RepositoryContentTimeoutException()
+                            resource.awaitOrCached(force) {
+                                workspacesRepository.loadPreview(account, route.owner, route.name, ref, targetPath)
+                            }
+                        } ?: resource.cached ?: throw RepositoryContentTimeoutException()
                     if (!current(targetPath)) return@launch
                     if (preview.lines == null && (!markdownFile || preview.html == null)) {
                         session.fileReadStatus =
-                            EditorFileReadStatus.Failed(strings.Unavailable, null)
+                            EditorFileReadStatus.Failed(strings.Unavailable, retry = null)
                     } else {
                         commit = preview.commit
                         session.readHtml = preview.html.takeIf { markdownFile }
@@ -758,7 +759,7 @@ internal class WorkspacesViewModel(
                 } catch (error: Exception) {
                     if (current(targetPath))
                         session.fileReadStatus =
-                            EditorFileReadStatus.Failed(error.readErrorMessage()) { read(true) }
+                            EditorFileReadStatus.Failed(error.readErrorMessage(), error.isEmptyStateNetworkFailure()) { read(true) }
                 }
             }
         }
@@ -797,7 +798,7 @@ internal class WorkspacesViewModel(
             true
         }
         if (submodule)
-            session.fileReadStatus = EditorFileReadStatus.Failed(strings.Unavailable, null)
+            session.fileReadStatus = EditorFileReadStatus.Failed(strings.Unavailable, retry = null)
         else read(false)
         mutableUiState.value = mutableUiState.value.copy(pendingEditor = session)
     }

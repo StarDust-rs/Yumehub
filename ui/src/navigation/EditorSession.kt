@@ -15,7 +15,11 @@ enum class EditorSessionKind {
 sealed interface EditorFileReadStatus {
     data object Loading : EditorFileReadStatus
 
-    data class Failed(val message: String, val retry: (() -> Unit)?) : EditorFileReadStatus
+    data class Failed(
+        val message: String,
+        val networkFailure: Boolean = false,
+        val retry: (() -> Unit)?,
+    ) : EditorFileReadStatus
 }
 
 /** 导航中传递同一编辑会话；正文变动立即回写调用方，不在页面副本中积压草稿。 */

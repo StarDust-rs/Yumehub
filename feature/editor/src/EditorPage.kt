@@ -26,6 +26,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.CodeTextEditor
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReadingTextPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
@@ -171,7 +172,9 @@ internal fun EditorFileReadContent(
     ) {
         when (status) {
             is EditorFileReadStatus.Failed -> {
-                GlasmioGroupedList(Modifier.padding(contentInsets).padding(16.dp)) {
+                if (status.networkFailure) {
+                    OfflineEmptyState(Modifier.fillMaxSize().padding(contentInsets), onRetry = status.retry)
+                } else GlasmioGroupedList(Modifier.padding(contentInsets).padding(16.dp)) {
                     GlasmioListRow(title = status.message, systemName = null)
                     status.retry?.let { retry ->
                         GlasmioListRow(

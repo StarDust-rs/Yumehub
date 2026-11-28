@@ -1,6 +1,7 @@
 package moe.yumeyuka.yumehub.ui.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -65,7 +66,12 @@ class AppPageHost(
 
 val LocalAppPageHost = staticCompositionLocalOf<AppPageHost?> { null }
 
-/** 页面容器：标签根与详情页共用。返回放在左槽且只显示图标，`actions` 只放操作； 外壳通过 [AppPageHost] 注入底部留白、返回可用性与标签切换。 */
+/**
+ * 页面容器：标签根与详情页共用。返回放在左槽且只显示图标，`actions` 只放操作；外壳通过 [AppPageHost] 注入底部留白、返回可用性与标签切换。
+ *
+ * @param viewportContent Optional inset-aware body in place of the page list and its scrolling
+ *   header.
+ */
 @Composable
 fun AppPage(
     title: String,
@@ -95,7 +101,8 @@ fun AppPage(
     backgroundColor: Color? = null,
     contentHeader: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable () -> Unit)? = null,
-    content: LazyListScope.() -> Unit,
+    viewportContent: (@Composable ColumnScope.() -> Unit)? = null,
+    content: LazyListScope.() -> Unit = {},
 ) {
     val host = requireNotNull(LocalAppPageHost.current) { "AppPage 必须由 AppPageHost 提供" }
     val pageStateHolder = LocalAppPageState.current
@@ -206,6 +213,13 @@ fun AppPage(
                 titleContent = editorTitle,
             )
         } else {
+            // A viewport can change its inner list without leaving the page.
+            val topBarState =
+                if (showTitle && pageStateHolder != null) {
+                    val titleScrollKey =
+                        if (viewportContent != null) pageStateHolder.listState else pageState
+                    pageStateHolder.topBarState(titleScrollKey)
+                } else null
             AppListPage(
                 title = title,
                 showTitle = showTitle,
@@ -221,7 +235,7 @@ fun AppPage(
                 titleFooter = titleFooter,
                 titleOnClick = titleOnClick,
                 listState = pageState,
-                topBarState = if (showTitle) pageStateHolder?.topBarState(pageState) else null,
+                topBarState = topBarState,
                 bottomPadding = host.bottomPadding,
                 navigation = navigation,
                 actions = {
@@ -235,6 +249,7 @@ fun AppPage(
                 backgroundColor = backgroundColor,
                 contentHeader = contentHeader,
                 bottomContent = bottomContent,
+                viewportContent = viewportContent,
                 content = content,
             )
         }

@@ -46,8 +46,8 @@ private const val BodySlot = "skeleton-swap-body"
 private const val PlaceholderSlot = "skeleton-swap-placeholder"
 
 /**
- * The static skeleton and body crossfade on one spring. Small height changes follow that same
- * progress without reflowing the text.
+ * The static skeleton and body crossfade on one spring. Height changes follow that same progress
+ * without reflowing the text; large changes snap by default.
  *
  * 首次呈现时不论数据是否已就绪都先出骨架再交接。恢复和追加沿用已呈现的列表身份。
  *
@@ -55,6 +55,8 @@ private const val PlaceholderSlot = "skeleton-swap-placeholder"
  * @param contentPending 正文是否暂缓组合（页面转场等）；为 true 时正文不组合，只留骨架。
  * @param entrance 是否属于页面入场；为 false 时只在等待数据时出骨架。
  * @param reservedHeight Cached pixel height for the loading slot, or 0 to measure the skeleton.
+ * @param animateLargeHeightChanges Interpolate height even when the change exceeds the default
+ *   limit.
  */
 @Composable
 fun SkeletonSwap(
@@ -63,6 +65,7 @@ fun SkeletonSwap(
     contentPending: Boolean = loading,
     entrance: Boolean = LocalSkeletonEntrance.current?.presented == false,
     reservedHeight: Int = 0,
+    animateLargeHeightChanges: Boolean = false,
     placeholder: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -163,7 +166,9 @@ fun SkeletonSwap(
                     ?: limits.minHeight)
                 .coerceIn(limits.minHeight, limits.maxHeight)
         val target = body?.height ?: reserved
-        val easeHeight = abs(target - reserved) <= SkeletonTiming.MaxHeightTravel.roundToPx()
+        val easeHeight =
+            animateLargeHeightChanges ||
+                abs(target - reserved) <= SkeletonTiming.MaxHeightTravel.roundToPx()
         val width =
             if (waiting) maxOf(body?.width ?: 0, skeleton?.width ?: 0, limits.minWidth)
             else body?.width ?: skeleton?.width ?: limits.minWidth

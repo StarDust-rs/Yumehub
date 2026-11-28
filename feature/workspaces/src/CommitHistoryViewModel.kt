@@ -21,6 +21,7 @@ import moe.yumeyuka.yumehub.data.repository.WorkspacesTimeoutException
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
 import moe.yumeyuka.yumehub.locale.CurrentAppStrings
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import retrofit2.HttpException
 
 internal data class CommitHistoryUiState(
@@ -31,7 +32,7 @@ internal data class CommitHistoryUiState(
     val loadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val nextCursor: String? = null,
-    val error: String? = null,
+    val error: WorkspacesLoad.Error? = null,
     val loadMoreError: String? = null,
 )
 
@@ -151,14 +152,17 @@ internal class CommitHistoryViewModel(
                 if (error.invalidatesCachedContent()) {
                     branchesSeen.clear()
                     branches.reset()
-                    mutableUiState.value = CommitHistoryUiState(ref = ref, loading = false, error = message)
+                    mutableUiState.value = CommitHistoryUiState(ref = ref, loading = false, error = WorkspacesLoad.Error(message))
                     return@launch
                 }
                 mutableUiState.value =
                     if (append) {
                         mutableUiState.value.copy(loadingMore = false, loadMoreError = message)
                     } else {
-                        mutableUiState.value.copy(loading = false, error = message)
+                        mutableUiState.value.copy(
+                            loading = false,
+                            error = WorkspacesLoad.Error(message, error.isEmptyStateNetworkFailure()),
+                        )
                     }
             }
         }

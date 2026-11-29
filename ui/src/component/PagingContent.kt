@@ -91,9 +91,10 @@ fun <T : Any> PagingContent(
     // 恢复请求提交前再次离开组合时保留原锚点，不能用被空首帧夹到 0 的位置覆盖。
     val restorePending = remember(stateKey, listState) { mutableStateOf(anchor != null) }
     val awaitingFirstPage = remember(stateKey, listState) { mutableStateOf(false) }
-    val previousFirst = remember(pageState, stateKey) {
-        mutableStateOf(pageState?.pagingFrame<T>(stateKey)?.firstOrNull())
-    }
+    val previousFirst =
+        remember(pageState, stateKey) {
+            mutableStateOf(pageState?.pagingFrame<T>(stateKey)?.firstOrNull())
+        }
     // 页面被覆盖后回来，分页重新收集首帧为空，LazyListState 会被夹到 0；离开时先记下真实位置。
     DisposableEffect(pageState, stateKey, listState) {
         onDispose {
@@ -122,8 +123,12 @@ fun <T : Any> PagingContent(
             restorePending.value = false
             pageState?.clearScrollAnchor(stateKey, pending)
         } else if (
-            active && !denied && first != null && headChanged &&
-                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            active &&
+                !denied &&
+                first != null &&
+                headChanged &&
+                listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
         ) {
             // Keep the viewport at the top, not on the entity that used to be first.
             listState.requestScrollToItem(0)

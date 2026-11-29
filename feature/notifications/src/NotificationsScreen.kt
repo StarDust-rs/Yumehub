@@ -86,7 +86,8 @@ internal fun LazyListScope.NotificationsScreen(
     if (
         rowKeys.isEmpty() &&
             notifications.isEmpty() &&
-            state.hasCachedContent && state.appendError == null
+            state.hasCachedContent &&
+            state.appendError == null
     ) {
         val hasActiveFilters =
             hasActiveSearch ||

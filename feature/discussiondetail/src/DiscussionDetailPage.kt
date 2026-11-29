@@ -503,7 +503,8 @@ internal data class DiscussionDetailState(
     val commentPhase: WritePhase = WritePhase.IDLE,
     val uncertainCommentSubmissionId: String? = null,
 ) {
-    val failed: Boolean get() = failure != null
+    val failed: Boolean
+        get() = failure != null
 }
 
 internal class DiscussionDetailViewModel(

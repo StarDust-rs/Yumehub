@@ -74,11 +74,14 @@ internal class ActionsDetailModel(
 
     var artifactFailure by mutableStateOf<Throwable?>(null)
         private set
+
     var artifactAppendFailed by mutableStateOf(false)
         private set
+
     private var artifactFirstPage: WorkflowArtifacts? = null
 
-    val commands = WorkflowCommands(repo.mutations(account), MutationKind.CHECK_RERUN, viewModelScope)
+    val commands =
+        WorkflowCommands(repo.mutations(account), MutationKind.CHECK_RERUN, viewModelScope)
 
     private var artifactRequest: kotlinx.coroutines.Job? = null
     private var artifactObserver: kotlinx.coroutines.Job? = null
@@ -112,32 +115,29 @@ internal class ActionsDetailModel(
     private fun observeArtifacts(run: Long) {
         artifactObserver?.cancel()
         artifactFailure = null
-        artifactObserver =
-            viewModelScope.launch {
-                repo
-                    .observeFirstArtifactPage(account, route.owner, route.name, run)
-                    .collect { state ->
-                        if (state.error?.invalidatesCachedContent() == true) {
-                            artifactRequest?.cancel()
-                            artifacts = null
-                            artifactFirstPage = null
-                            artifactPageLoading = null
+        artifactObserver = viewModelScope.launch {
+            repo.observeFirstArtifactPage(account, route.owner, route.name, run).collect { state ->
+                if (state.error?.invalidatesCachedContent() == true) {
+                    artifactRequest?.cancel()
+                    artifacts = null
+                    artifactFirstPage = null
+                    artifactPageLoading = null
                     artifactAppendFailed = false
-                            artifactFailure = state.error
-                            return@collect
-                        }
-                        state.data?.let { first ->
-                            if (first != artifactFirstPage) {
-                                artifactRequest?.cancel()
-                                artifactPageLoading = null
-                                artifactAppendFailed = false
-                                artifactFirstPage = first
-                                artifacts = first
-                            }
-                        }
-                        artifactFailure = state.error
+                    artifactFailure = state.error
+                    return@collect
+                }
+                state.data?.let { first ->
+                    if (first != artifactFirstPage) {
+                        artifactRequest?.cancel()
+                        artifactPageLoading = null
+                        artifactAppendFailed = false
+                        artifactFirstPage = first
+                        artifacts = first
                     }
+                }
+                artifactFailure = state.error
             }
+        }
     }
 
     private fun loadArtifacts(run: Long, page: Int) {
@@ -252,11 +252,12 @@ fun ActionsPage(
     LaunchedEffect(vm, context, strings) {
         vm.commands.results.collect { phase ->
             if (phase == WritePhase.IDLE) vm.load()
-            val message = when (phase) {
-                WritePhase.IDLE -> strings.Activity.RerunSubmitted
-                WritePhase.UNCERTAIN -> strings.Activity.RunUncertain
-                else -> strings.Common.MutationNotSubmitted
-            }
+            val message =
+                when (phase) {
+                    WritePhase.IDLE -> strings.Activity.RerunSubmitted
+                    WritePhase.UNCERTAIN -> strings.Activity.RunUncertain
+                    else -> strings.Common.MutationNotSubmitted
+                }
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
@@ -300,7 +301,9 @@ fun ActionsPage(
                     }
                 else null,
                 url?.let {
-                    toolbarIcon(Lucide.ExternalLink, strings.Repository.OpenInBrowser) { browser(it) }
+                    toolbarIcon(Lucide.ExternalLink, strings.Repository.OpenInBrowser) {
+                        browser(it)
+                    }
                 },
             )
         },
@@ -453,15 +456,23 @@ fun ActionsPage(
                         else -> GlasmioListRow(title = strings.Activity.NoJobs)
                     }
                 }
-        }
+            }
     }
-    if (confirm && suite != null && (detail?.canRerunFailed == true || command?.phase == WritePhase.UNCERTAIN)) {
+    if (
+        confirm &&
+            suite != null &&
+            (detail?.canRerunFailed == true || command?.phase == WritePhase.UNCERTAIN)
+    ) {
         WorkflowRerunSheet(
             busy = command?.phase == WritePhase.PENDING,
             uncertain = command?.phase == WritePhase.UNCERTAIN,
             onClose = { confirm = false },
-            onRerun = { debug -> if (detail?.canRerunFailed == true && vm.rerunFailed(suite, debug)) confirm = false },
-            onAcknowledgeUncertain = { command?.submissionId?.let { vm.commands.acknowledge(suite, it) } },
+            onRerun = { debug ->
+                if (detail?.canRerunFailed == true && vm.rerunFailed(suite, debug)) confirm = false
+            },
+            onAcknowledgeUncertain = {
+                command?.submissionId?.let { vm.commands.acknowledge(suite, it) }
+            },
         )
     }
 }

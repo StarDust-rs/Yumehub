@@ -187,8 +187,7 @@ internal fun LazyListScope.CollaborationDetailScreen(
         return
     }
     if (state.section == CollaborationSection.Files) {
-        pagingItems(entrySlots, contentType = "work-${state.section}", reading = true) { item
-            ->
+        pagingItems(entrySlots, contentType = "work-${state.section}", reading = true) { item ->
             val file = item as? CollaborationEntry.File
             if (file == null || file.headSha == headSha) FileEntry(file?.value, state, expansions)
         }

@@ -45,38 +45,38 @@ private fun repositoryPages(
     pagingRepository: PagingRepository,
     filter: RepositoryFilters,
 ): Flow<PagingData<RepositoryDto>> {
-  val key = repositoryPagingKey(filter)
-  return pagingRepository.pages(
-      login,
-      key,
-      defaultPagingConfig(MyRepositoriesPageSize),
-      tags = setOf(CacheTag(DataDomain.Repositories, "my-repositories")),
-  ) { context ->
-    RepositoryPagingSource(
-        repositories,
+    val key = repositoryPagingKey(filter)
+    return pagingRepository.pages(
         login,
-        MyRepositoriesPageSize,
-        pagingRepository.snapshot(
+        key,
+        defaultPagingConfig(MyRepositoriesPageSize),
+        tags = setOf(CacheTag(DataDomain.Repositories, "my-repositories")),
+    ) { context ->
+        RepositoryPagingSource(
+            repositories,
             login,
-            key,
-            RepositoryDto.serializer(),
-            context,
-            tags = setOf(CacheTag(DataDomain.Repositories, "my-repositories")),
-        ),
-        type = filter.type,
-        sort = filter.sort,
-        query = filter.query,
-        language = filter.language,
-    )
-  }
+            MyRepositoriesPageSize,
+            pagingRepository.snapshot(
+                login,
+                key,
+                RepositoryDto.serializer(),
+                context,
+                tags = setOf(CacheTag(DataDomain.Repositories, "my-repositories")),
+            ),
+            type = filter.type,
+            sort = filter.sort,
+            query = filter.query,
+            language = filter.language,
+        )
+    }
 }
 
 internal sealed interface RepositoryLanguages {
-  data object Loading : RepositoryLanguages
+    data object Loading : RepositoryLanguages
 
-  data object Failed : RepositoryLanguages
+    data object Failed : RepositoryLanguages
 
-  data class Loaded(val values: List<String>) : RepositoryLanguages
+    data class Loaded(val values: List<String>) : RepositoryLanguages
 }
 
 internal class RepositoryViewModel(
@@ -84,15 +84,15 @@ internal class RepositoryViewModel(
     private val login: String,
     private val pagingRepository: PagingRepository,
 ) : ViewModel() {
-  private val mutableListing = MutableStateFlow(createListing(RepositoryFilters()))
-  val listing = mutableListing.asStateFlow()
-  private val mutableLanguages = MutableStateFlow<RepositoryLanguages?>(null)
-  val languages = mutableLanguages.asStateFlow()
+    private val mutableListing = MutableStateFlow(createListing(RepositoryFilters()))
+    val listing = mutableListing.asStateFlow()
+    private val mutableLanguages = MutableStateFlow<RepositoryLanguages?>(null)
+    val languages = mutableLanguages.asStateFlow()
 
-  init {
-    // 进入页面即与首屏共用请求预取语言；菜单只读取状态。
-    loadLanguages()
-  }
+    init {
+        // 进入页面即与首屏共用请求预取语言；菜单只读取状态。
+        loadLanguages()
+    }
 
     private fun createListing(filter: RepositoryFilters) =
         RepositoryListing(
@@ -101,52 +101,52 @@ internal class RepositoryViewModel(
             pagingRepository.revalidation(login, repositoryPagingKey(filter)),
         )
 
-  fun retryRevalidation() {
-    pagingRepository.retryRevalidation(login, repositoryPagingKey(listing.value.filters))
-  }
+    fun retryRevalidation() {
+        pagingRepository.retryRevalidation(login, repositoryPagingKey(listing.value.filters))
+    }
 
-  private fun changeFilters(next: RepositoryFilters) {
-    if (next == mutableListing.value.filters) return
+    private fun changeFilters(next: RepositoryFilters) {
+        if (next == mutableListing.value.filters) return
         // 替换页面订阅；共享 Pager 自行缓存已加载的分页。
         mutableListing.value = createListing(next)
-  }
-
-  fun setType(value: String) = changeFilters(listing.value.filters.copy(type = value))
-
-  fun setSort(value: String) = changeFilters(listing.value.filters.copy(sort = value))
-
-  fun setFilters(type: String, sort: String, language: String?) =
-      changeFilters(listing.value.filters.copy(type = type, sort = sort, language = language))
-
-  fun setQuery(value: String) = changeFilters(listing.value.filters.copy(query = value.trim()))
-
-  fun refreshLanguages() {
-    loadLanguages(force = true)
-  }
-
-  fun loadLanguages(force: Boolean = false) {
-    if (
-        mutableLanguages.value is RepositoryLanguages.Loading ||
-            !force && mutableLanguages.value is RepositoryLanguages.Loaded
-    )
-        return
-    mutableLanguages.value = RepositoryLanguages.Loading
-    viewModelScope.launch {
-      try {
-        val languages =
-            withContext(Dispatchers.Default) {
-              repositories
-                  .all(login, force = force)
-                  .mapNotNull { it.language?.takeIf(String::isNotBlank) }
-                  .toSortedSet(String.CASE_INSENSITIVE_ORDER)
-                  .toList()
-            }
-        mutableLanguages.value = RepositoryLanguages.Loaded(languages)
-      } catch (error: CancellationException) {
-        throw error
-      } catch (_: Exception) {
-        mutableLanguages.value = RepositoryLanguages.Failed
-      }
     }
-  }
+
+    fun setType(value: String) = changeFilters(listing.value.filters.copy(type = value))
+
+    fun setSort(value: String) = changeFilters(listing.value.filters.copy(sort = value))
+
+    fun setFilters(type: String, sort: String, language: String?) =
+        changeFilters(listing.value.filters.copy(type = type, sort = sort, language = language))
+
+    fun setQuery(value: String) = changeFilters(listing.value.filters.copy(query = value.trim()))
+
+    fun refreshLanguages() {
+        loadLanguages(force = true)
+    }
+
+    fun loadLanguages(force: Boolean = false) {
+        if (
+            mutableLanguages.value is RepositoryLanguages.Loading ||
+                !force && mutableLanguages.value is RepositoryLanguages.Loaded
+        )
+            return
+        mutableLanguages.value = RepositoryLanguages.Loading
+        viewModelScope.launch {
+            try {
+                val languages =
+                    withContext(Dispatchers.Default) {
+                        repositories
+                            .all(login, force = force)
+                            .mapNotNull { it.language?.takeIf(String::isNotBlank) }
+                            .toSortedSet(String.CASE_INSENSITIVE_ORDER)
+                            .toList()
+                    }
+                mutableLanguages.value = RepositoryLanguages.Loaded(languages)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableLanguages.value = RepositoryLanguages.Failed
+            }
+        }
+    }
 }

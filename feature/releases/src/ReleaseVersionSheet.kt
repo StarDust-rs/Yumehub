@@ -61,17 +61,28 @@ internal fun ReleaseVersionSheet(
     val pages = if (visible) versions.collectAsLazyPagingItems() else null
     val slots = pages?.let { items ->
         rememberPagingSlots(
-            items, "release-selector", autoRefresh = false,
-            accessDenied = (revalidationState as? RevalidationState.Failed)?.error?.invalidatesCachedContent() == true,
-        ) { it.id }
+            items,
+            "release-selector",
+            autoRefresh = false,
+            accessDenied =
+                (revalidationState as? RevalidationState.Failed)
+                    ?.error
+                    ?.invalidatesCachedContent() == true,
+        ) {
+            it.id
+        }
     }
     val snapshot = slots?.snapshot
     val matches =
         remember(snapshot, query) {
             buildList {
                 snapshot?.forEachIndexed { index, version ->
-                    if (version != null && (query.isEmpty() || version.tag.contains(query, ignoreCase = true) ||
-                        version.name?.contains(query, ignoreCase = true) == true)) {
+                    if (
+                        version != null &&
+                            (query.isEmpty() ||
+                                version.tag.contains(query, ignoreCase = true) ||
+                                version.name?.contains(query, ignoreCase = true) == true)
+                    ) {
                         add(IndexedValue(index, version))
                     }
                 }
@@ -119,12 +130,20 @@ internal fun ReleaseVersionSheet(
                 query.isNotEmpty() &&
                 pages.itemCount > 0 &&
                 !pages.loadState.append.endOfPaginationReached
-        val footer = !initialLoading && (failure != null || canLoadMore || matches.isEmpty() && (slots?.isEmptyResult == true || !snapshot.isNullOrEmpty()))
+        val footer =
+            !initialLoading &&
+                (failure != null ||
+                    canLoadMore ||
+                    matches.isEmpty() &&
+                        (slots?.isEmptyResult == true || !snapshot.isNullOrEmpty()))
         val size = rowKeys.size + if (footer && !appending) 1 else 0
         items(size, key = { rowKeys.getOrNull(it) ?: "versions-footer" }) { index ->
             val match = matches.getOrNull(index)
             // 浏览时正常预取；搜索时由「加载更多」继续翻页。
-            if (visible && query.isEmpty() && match != null && match.index < (pages?.itemCount ?: 0)) pages?.get(match.index)
+            if (
+                visible && query.isEmpty() && match != null && match.index < (pages?.itemCount ?: 0)
+            )
+                pages?.get(match.index)
             LazyGroupedRow(index, size) {
                 LoadingContent(
                     loading = match == null && (initialLoading || appending && failure == null),

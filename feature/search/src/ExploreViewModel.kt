@@ -100,9 +100,14 @@ internal class ExploreViewModel(
             present(session, query, selected)
         } else {
             presented = null
-            mutableSearch.value = ExploreSearch(
-                selected, emptyFlow(), MutableStateFlow(null), query = query, session = session,
-            )
+            mutableSearch.value =
+                ExploreSearch(
+                    selected,
+                    emptyFlow(),
+                    MutableStateFlow(null),
+                    query = query,
+                    session = session,
+                )
             // 防抖在创建共享 Pager 之前执行，不为输入过程中的每个前缀启动会话请求。
             searchJob = viewModelScope.launch {
                 delay(debounceMillis)

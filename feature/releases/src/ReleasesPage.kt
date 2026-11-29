@@ -134,7 +134,11 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
                     placeholder = { ReleaseMetadataPlaceholder(Modifier.padding(bottom = 12.dp)) },
                 ) {
                     detail?.let {
-                        ReleaseMetadata(it, host.navigationEnabled, Modifier.padding(bottom = 12.dp))
+                        ReleaseMetadata(
+                            it,
+                            host.navigationEnabled,
+                            Modifier.padding(bottom = 12.dp),
+                        )
                     }
                 }
             }

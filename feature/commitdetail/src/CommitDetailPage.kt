@@ -152,8 +152,7 @@ fun CommitDetailPage(route: CommitDetailRoute, account: String) {
                 }
             }
             if (files != null) {
-                pagingItems(files.slots, reading = true, contentType = "commit-file") { file
-                    ->
+                pagingItems(files.slots, reading = true, contentType = "commit-file") { file ->
                     DiffFileCard(file, expansions, Modifier.fillMaxWidth())
                 }
                 commitPageStatus(files, strings, fullHeight = true)

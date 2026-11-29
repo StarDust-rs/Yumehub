@@ -111,7 +111,8 @@ internal class RepositoryOverviewViewModel(
                     mutableState.value.copy(
                         overview = projectOverview(it.data),
                         loading = it.loading,
-                        error = it.error?.let { CurrentAppStrings.current.Repository.OperationFailed },
+                        error =
+                            it.error?.let { CurrentAppStrings.current.Repository.OperationFailed },
                     )
             }
         }
@@ -293,7 +294,8 @@ internal class RepositoryOverviewViewModel(
                         description = currentDescription,
                         originalDescription = currentDescription,
                         subscription = currentSubscription,
-                        loading = sheet == RepositorySheet.Notifications && currentSubscription == null,
+                        loading =
+                            sheet == RepositorySheet.Notifications && currentSubscription == null,
                     ),
             )
         if (sheet == RepositorySheet.Description) {

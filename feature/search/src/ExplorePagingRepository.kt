@@ -196,7 +196,10 @@ private class SearchPagingSource<T : Any>(
             val page =
                 if (initial == null) {
                     moe.yumeyuka.yumehub.data.repository.pageRead {
-                        network(params.key ?: 1, params !is LoadParams.Refresh || context.forceRefresh)
+                        network(
+                            params.key ?: 1,
+                            params !is LoadParams.Refresh || context.forceRefresh,
+                        )
                     }
                 } else {
                     if (!initial.isFresh()) {

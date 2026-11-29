@@ -150,7 +150,12 @@ internal class CommitHistoryViewModel(
                 if (error.invalidatesCachedContent()) {
                     branchesSeen.clear()
                     branches.reset()
-                    mutableUiState.value = CommitHistoryUiState(ref = ref, loading = false, error = WorkspacesLoad.Error(message))
+                    mutableUiState.value =
+                        CommitHistoryUiState(
+                            ref = ref,
+                            loading = false,
+                            error = WorkspacesLoad.Error(message),
+                        )
                     return@launch
                 }
                 mutableUiState.value =
@@ -159,7 +164,8 @@ internal class CommitHistoryViewModel(
                     } else {
                         mutableUiState.value.copy(
                             loading = false,
-                            error = WorkspacesLoad.Error(message, error.isEmptyStateNetworkFailure()),
+                            error =
+                                WorkspacesLoad.Error(message, error.isEmptyStateNetworkFailure()),
                         )
                     }
             }

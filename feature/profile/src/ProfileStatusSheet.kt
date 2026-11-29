@@ -159,8 +159,7 @@ private fun StatusEditorContent(
     val remaining = (StatusMaxLength - message.text.length).coerceAtLeast(0)
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         ) {
             Spacer(Modifier.height(12.dp))
             if (editor.preparing) {

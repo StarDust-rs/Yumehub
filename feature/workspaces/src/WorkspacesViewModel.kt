@@ -67,10 +67,14 @@ internal sealed interface WorkspacesLoad<out T> {
         val refreshError: String? = null,
     ) : WorkspacesLoad<T>
 
-    data class Error(val message: String, val networkFailure: Boolean = false) : WorkspacesLoad<Nothing>
+    data class Error(val message: String, val networkFailure: Boolean = false) :
+        WorkspacesLoad<Nothing>
 }
 
-private suspend fun <T : Any> CachedResource<T>.awaitOrCached(force: Boolean, loader: suspend () -> T): T =
+private suspend fun <T : Any> CachedResource<T>.awaitOrCached(
+    force: Boolean,
+    loader: suspend () -> T,
+): T =
     try {
         await(force, loader)
     } catch (error: Exception) {
@@ -276,16 +280,19 @@ internal class WorkspacesViewModel(
                         } to linked?.repositoryUrl
                     } else {
                         val details =
-                            contentRepository.details(account, route.owner, route.name).awaitOrCached(
-                                force,
-                            ) {
-                                contentRepository.loadDetails(account, route.owner, route.name)
-                            }
+                            contentRepository
+                                .details(account, route.owner, route.name)
+                                .awaitOrCached(
+                                    force,
+                                ) {
+                                    contentRepository.loadDetails(account, route.owner, route.name)
+                                }
                         val defaultRef = details.defaultBranch?.let { "refs/heads/$it" }
                         val target =
                             if (request.license && defaultRef != null) {
-                            val path = contentRepository.loadLicensePath(route.owner, route.name)
-                            WorkspaceTarget(defaultRef, path, file = true, anchor = null)
+                                val path =
+                                    contentRepository.loadLicensePath(route.owner, route.name)
+                                WorkspaceTarget(defaultRef, path, file = true, anchor = null)
                             } else if (request.license) null else request.target(defaultRef)
                         target to details.htmlUrl
                     }
@@ -321,7 +328,11 @@ internal class WorkspacesViewModel(
                 if (generation == accountGeneration && isCurrentAccount(account)) {
                     mutableUiState.value =
                         mutableUiState.value.copy(
-                            repository = WorkspacesLoad.Error(error.readErrorMessage(), error.isEmptyStateNetworkFailure()),
+                            repository =
+                                WorkspacesLoad.Error(
+                                    error.readErrorMessage(),
+                                    error.isEmptyStateNetworkFailure(),
+                                ),
                         )
                 }
             }
@@ -353,7 +364,14 @@ internal class WorkspacesViewModel(
             if (!cached.timestampsLoaded && cached.entries.any { !it.directory }) {
                 val generation = directoryGeneration
                 directoryJob = viewModelScope.launch {
-                    applyUpdatedAt(path, cached.entries, ref, activeAccount, accountGeneration, generation)
+                    applyUpdatedAt(
+                        path,
+                        cached.entries,
+                        ref,
+                        activeAccount,
+                        accountGeneration,
+                        generation,
+                    )
                 }
             }
             return
@@ -374,8 +392,9 @@ internal class WorkspacesViewModel(
                     (mutableUiState.value.entries as? WorkspacesLoad.Ready)
                         ?.takeIf { mutableUiState.value.path == path }
                         ?.copy(refreshing = true, refreshError = null) ?: WorkspacesLoad.Loading,
-                commit = mutableUiState.value.commit.takeIf { mutableUiState.value.path == path }
-                    ?: WorkspacesLoad.Loading,
+                commit =
+                    mutableUiState.value.commit.takeIf { mutableUiState.value.path == path }
+                        ?: WorkspacesLoad.Loading,
                 updatedAt =
                     mutableUiState.value.updatedAt
                         .takeIf { mutableUiState.value.path == path }
@@ -420,7 +439,11 @@ internal class WorkspacesViewModel(
                             (mutableUiState.value.entries as? WorkspacesLoad.Ready)?.copy(
                                 refreshing = false,
                                 refreshError = error.readErrorMessage(),
-                            ) ?: WorkspacesLoad.Error(error.readErrorMessage(), error.isEmptyStateNetworkFailure()),
+                            )
+                                ?: WorkspacesLoad.Error(
+                                    error.readErrorMessage(),
+                                    error.isEmptyStateNetworkFailure(),
+                                ),
                     )
             }
         }
@@ -461,9 +484,12 @@ internal class WorkspacesViewModel(
         val account = activeAccount
         val generation = accountGeneration
         val previous = mutableUiState.value.commit as? WorkspacesLoad.Ready
-        mutableUiState.value = mutableUiState.value.copy(
-            commit = previous?.copy(refreshing = true, refreshError = null) ?: WorkspacesLoad.Loading,
-        )
+        mutableUiState.value =
+            mutableUiState.value.copy(
+                commit =
+                    previous?.copy(refreshing = true, refreshError = null)
+                        ?: WorkspacesLoad.Loading,
+            )
         commitJob?.cancel()
         commitJob = viewModelScope.launch {
             val result =
@@ -480,7 +506,13 @@ internal class WorkspacesViewModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    if (error.invalidatesCachedContent() && isCurrentAccount(account) && accountGeneration == generation && mutableUiState.value.ref == ref && mutableUiState.value.path == path) {
+                    if (
+                        error.invalidatesCachedContent() &&
+                            isCurrentAccount(account) &&
+                            accountGeneration == generation &&
+                            mutableUiState.value.ref == ref &&
+                            mutableUiState.value.path == path
+                    ) {
                         forgetWorkspace(error)
                         return@launch
                     }
@@ -497,7 +529,10 @@ internal class WorkspacesViewModel(
 
     private fun prefetchDirectories(entries: List<WorkspaceEntry>, ref: String) {
         entries.asSequence().filter(WorkspaceEntry::directory).take(2).forEach { entry ->
-            if (directoryCache.containsKey(ref to entry.path) || prefetchJobs.containsKey(entry.path))
+            if (
+                directoryCache.containsKey(ref to entry.path) ||
+                    prefetchJobs.containsKey(entry.path)
+            )
                 return@forEach
             if (prefetchJobs.size >= 2) return@forEach
             val account = activeAccount
@@ -617,8 +652,14 @@ internal class WorkspacesViewModel(
                                         draftStore.loadOrNull(account, commitDraftKey(ref, path))
                                     if (current() && showCommit.value) {
                                         try {
-                                            commitForm.value = encoded?.let { Json.decodeFromString<WorkspaceCommitDraft>(it) }
-                                                ?: WorkspaceCommitDraft(ref, strings.UpdateFile(session.title))
+                                            commitForm.value =
+                                                encoded?.let {
+                                                    Json.decodeFromString<WorkspaceCommitDraft>(it)
+                                                }
+                                                    ?: WorkspaceCommitDraft(
+                                                        ref,
+                                                        strings.UpdateFile(session.title),
+                                                    )
                                         } catch (error: SerializationException) {
                                             showCommit.value = false
                                             session.update(error = error.readErrorMessage())
@@ -692,7 +733,9 @@ internal class WorkspacesViewModel(
                                             val restored =
                                                 if (encoded != null)
                                                     withContext(Dispatchers.Default) {
-                                                Json.decodeFromString<WorkspaceFileDraft>(encoded)
+                                                        Json.decodeFromString<WorkspaceFileDraft>(
+                                                            encoded,
+                                                        )
                                                     }
                                                 else
                                                     draftStore
@@ -704,7 +747,10 @@ internal class WorkspacesViewModel(
                                             if (!current()) return@launch
                                             sha = raw.sha
                                             originalSource = text
-                                            draftBase = if (restored == null || restored.text == text) raw.sha else restored.blob
+                                            draftBase =
+                                                if (restored == null || restored.text == text)
+                                                    raw.sha
+                                                else restored.blob
                                             baseChanged.value = draftBase != raw.sha
                                             val draft = restored?.text ?: text
                                             session.readHtml = null
@@ -712,7 +758,10 @@ internal class WorkspacesViewModel(
                                                 source = draft,
                                                 editable = true,
                                                 submitEnabled = draft != text,
-                                                error = strings.DraftBaseChanged.takeIf { baseChanged.value },
+                                                error =
+                                                    strings.DraftBaseChanged.takeIf {
+                                                        baseChanged.value
+                                                    },
                                             )
                                         }
                                     } catch (error: CancellationException) {
@@ -852,7 +901,10 @@ internal class WorkspacesViewModel(
         val commitKey = saveFileKey(ref, path)
         val tags =
             setOf(
-                CacheTag(DataDomain.Content, "${route.owner.lowercase(Locale.ROOT)}/${route.name.lowercase(Locale.ROOT)}"),
+                CacheTag(
+                    DataDomain.Content,
+                    "${route.owner.lowercase(Locale.ROOT)}/${route.name.lowercase(Locale.ROOT)}",
+                ),
                 repositoryCacheTag(route.owner, route.name),
             )
         saving = true
@@ -865,7 +917,7 @@ internal class WorkspacesViewModel(
                 val file =
                     withContext(Dispatchers.Default) {
                         Json.encodeToString(WorkspaceFileDraft(draftBase, submittedText))
-                }
+                    }
                 if (
                     !draftStore.saveConfirmed(account, draftKey, file) ||
                         !draftStore.saveConfirmed(account, formKey, encoded)
@@ -914,9 +966,9 @@ internal class WorkspacesViewModel(
                             draftStore.removeIfUnchanged(account, draftKey, file)
                             draftStore.removeIfUnchanged(account, legacyKey, submittedText)
                             draftStore.removeIfUnchanged(account, formKey, encoded)
-                    },
-                    send = {
-                        try {
+                        },
+                        send = {
+                            try {
                                 val blob =
                                     withTimeoutOrNull(RequestTimeoutMillis) { submit() }
                                         ?: throw WorkspacesTimeoutException()
@@ -934,13 +986,13 @@ internal class WorkspacesViewModel(
                                     ),
                                 )
                                 blob
-                        } catch (error: Exception) {
-                            capturedError = error
-                            throw error
-                        }
-                    },
-                    readBack = { null },
-                )
+                            } catch (error: Exception) {
+                                capturedError = error
+                                throw error
+                            }
+                        },
+                        readBack = { null },
+                    )
                 val cmd = receipt?.await() ?: coord.currentCommand(commitKey)
                 if (!ownsSave()) return@launch
                 if (receipt != null && cmd.phase == WritePhase.IDLE) {
@@ -1006,7 +1058,8 @@ internal class WorkspacesViewModel(
         directoryCache.clear()
         branches.reset()
         closeEditors()
-        mutableUiState.value = WorkspacesUiState(repository = WorkspacesLoad.Error(error.readErrorMessage()))
+        mutableUiState.value =
+            WorkspacesUiState(repository = WorkspacesLoad.Error(error.readErrorMessage()))
     }
 
     private fun retainDirectory(ref: String, path: String, timestampsLoaded: Boolean = false) {
@@ -1014,7 +1067,11 @@ internal class WorkspacesViewModel(
         if (state.ref != ref || state.path != path) return
         val entries = state.entries as? WorkspacesLoad.Ready ?: return
         val complete = timestampsLoaded || directoryCache[ref to path]?.timestampsLoaded == true
-        cacheDirectory(ref, path, DirectorySnapshot(entries.value, state.commit, state.updatedAt, complete))
+        cacheDirectory(
+            ref,
+            path,
+            DirectorySnapshot(entries.value, state.commit, state.updatedAt, complete),
+        )
     }
 
     private fun cacheDirectory(ref: String, path: String, snapshot: DirectorySnapshot) {

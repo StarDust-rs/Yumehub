@@ -122,7 +122,9 @@ fun Throwable.isEmptyStateNetworkFailure(): Boolean {
     var error: Throwable? = this
     while (error != null) {
         when (error) {
-            is HttpException, is SerializationException, is kotlinx.coroutines.CancellationException -> return false
+            is HttpException,
+            is SerializationException,
+            is kotlinx.coroutines.CancellationException -> return false
             is IOException -> return true
         }
         error = error.cause

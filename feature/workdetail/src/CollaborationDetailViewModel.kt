@@ -1977,7 +1977,8 @@ internal class CollaborationDetailViewModel(
                                         "评论已在其他位置更新，请重新打开评论核对，草稿已保留"
                                     is WorkDetailReviewChangedException -> "拉取请求已更新，请刷新后重新检查，草稿已保留。"
                                     null ->
-                                        cmd.message ?: CurrentAppStrings.current.Common.MutationNotSubmitted
+                                        cmd.message
+                                            ?: CurrentAppStrings.current.Common.MutationNotSubmitted
                                     else -> collaborationErrorMessage(error)
                                 }
                         mutableUiState.update {

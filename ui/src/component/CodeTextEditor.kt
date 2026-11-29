@@ -35,15 +35,14 @@ import moe.yumeyuka.yumehub.ui.component.text.rememberGlasmioCodeSyntaxPainter
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorContentInsets
 import moe.yumeyuka.yumehub.ui.theme.EditorFontFamily
 
-/** Glasmio 独占输入、滚动、光标和选区；Cursor 仅生成不改变原文偏移的文字样式。 */
+/** Glasmio 独占输入、滚动、光标和选区；调用方通过 [state] 提供外部正文更新。 */
 @Composable
 fun CodeTextEditor(
-    source: String,
+    state: MarkdownEditorState,
     onSourceChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     language: String? = null,
     editable: Boolean = true,
-    state: MarkdownEditorState? = null,
     wordWrap: Boolean = false,
     lineNumbers: Boolean = true,
     fontSize: Int = 14,
@@ -59,12 +58,11 @@ fun CodeTextEditor(
     if (host == null || host.windowView !== rootView) {
         TextSelectionHost {
             CodeTextEditor(
-                source = source,
+                state = state,
                 onSourceChange = onSourceChange,
                 modifier = modifier,
                 language = language,
                 editable = editable,
-                state = state,
                 wordWrap = wordWrap,
                 lineNumbers = lineNumbers,
                 fontSize = fontSize,
@@ -77,7 +75,6 @@ fun CodeTextEditor(
         }
         return
     }
-    val editor = state ?: remember { MarkdownEditorState(source) }
     val contentInsets = viewportInsets ?: LocalEditorContentInsets.current
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -91,10 +88,10 @@ fun CodeTextEditor(
         }
     }
     val context = LocalContext.current.applicationContext
-    val highlighter = remember(editor, context) { TextMateHighlighter(context) }
+    val highlighter = remember(state, context) { TextMateHighlighter(context) }
     val highlightingLock = remember(highlighter) { Mutex() }
     val colors = GlasmioTheme.colors
-    val text = editor.value.text
+    val text = state.value.text
     val editorTextStyle =
         GlasmioTheme.textStyles.body.copy(
             color = colors.content,
@@ -103,14 +100,13 @@ fun CodeTextEditor(
             lineHeight = (fontSize * 24f / 14f).sp,
         )
     val syntaxPainter =
-        key(editor, language, colors.isDark) { rememberGlasmioCodeSyntaxPainter(editorTextStyle) }
+        key(state, language, colors.isDark) { rememberGlasmioCodeSyntaxPainter(editorTextStyle) }
     // TextMate 在后台生成 token；纯文本和颜色共用可见行绘制，不改变原生输入布局。
     var syntax by
-        remember(editor, language, colors.isDark) {
+        remember(state, language, colors.isDark) {
             mutableStateOf(EditorSyntax(text, emptyList()))
         }
-    LaunchedEffect(source) { editor.syncExternal(source) }
-    LaunchedEffect(text, language, colors.isDark) {
+    LaunchedEffect(state, text, language, colors.isDark) {
         delay(150)
         val result =
             withContext(Dispatchers.Default) {
@@ -122,17 +118,17 @@ fun CodeTextEditor(
         ensureActive()
         syntax = EditorSyntax(text, result)
     }
-    val selectionMenu = rememberMarkdownSelectionModifier(editor, editable, onSourceChange)
+    val selectionMenu = rememberMarkdownSelectionModifier(state, editable, onSourceChange)
     GlasmioEditableText(
-        value = editor.value,
+        value = state.value,
         onValueChange = { next ->
             if (editable) {
-                val previous = editor.value.text
-                editor.edit(next)
+                val previous = state.value.text
+                state.edit(next)
                 if (previous != next.text) onSourceChange(next.text)
             } else {
                 // 只读页面仍保存 Glasmio 的选区，不把选区变更误当作正文编辑。
-                editor.edit(next.copy(text = editor.value.text))
+                state.edit(next.copy(text = state.value.text))
             }
         },
         modifier =

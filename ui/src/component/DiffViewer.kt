@@ -93,12 +93,22 @@ fun AnnotatedCode(
         }
     }
 
-private data class HighlightedDiffHunk(
+internal data class HighlightedDiffHunk(
     val tokens: List<List<TextMateSpan>>,
     val inlineChanges: List<DiffInlineRange?>,
 )
 
-private data class DiffInlineRange(val start: Int, val end: Int)
+internal data class DiffInlineRange(val start: Int, val end: Int)
+
+internal class DiffHighlight(
+    val language: String?,
+    val isDark: Boolean,
+    val hunks: List<HighlightedDiffHunk>,
+) {
+    val cacheWeight = hunks.sumOf { hunk ->
+        hunk.tokens.sumOf { 32 + it.size * 96 } + hunk.inlineChanges.count { it != null } * 24
+    }
+}
 
 /** 只将相邻增删行组按顺序配对，线性比较共同前后缀，不跨上下文寻找相似行。 */
 private fun diffInlineChanges(lines: List<StructuredDiffLineDto>): List<DiffInlineRange?> {
@@ -210,8 +220,43 @@ private suspend fun highlightDiffHunk(
     return HighlightedDiffHunk(mapped, diffInlineChanges(lines))
 }
 
+internal class DiffProjection(val sourceLines: List<StructuredDiffLineDto>) {
+    val hunks: List<List<StructuredDiffLineDto>>
+    val lineNumberDigits: Int
+    val cacheWeight: Int
+
+    init {
+        var maxLineNumber = 0
+        var characterCount = 0
+        hunks = buildList {
+            var lines = mutableListOf<StructuredDiffLineDto>()
+            for (line in sourceLines) {
+                maxLineNumber = maxOf(maxLineNumber, line.left ?: 0, line.right ?: 0)
+                characterCount += line.text.length
+                if (line.type == StructuredDiffLineType.Hunk) {
+                    if (lines.isNotEmpty()) {
+                        add(lines)
+                        lines = mutableListOf()
+                    }
+                } else {
+                    lines.add(line.copy(text = structuredDiffCodeText(line.text)))
+                }
+            }
+            if (lines.isNotEmpty()) add(lines)
+        }
+        lineNumberDigits = maxOf(2, maxLineNumber.toString().length)
+        cacheWeight = characterCount + sourceLines.size.coerceAtLeast(1) * 64
+    }
+}
+
 @Composable
-fun DiffViewer(diff: StructuredDiffDto, modifier: Modifier, language: String?) {
+internal fun DiffViewer(
+    diff: StructuredDiffDto,
+    modifier: Modifier,
+    language: String?,
+    expansions: DiffExpansions,
+    expanded: Boolean,
+) {
     if (!LocalRouteEntryReady.current) return
     val context = LocalContext.current.applicationContext
     val strings = LocalAppStrings.current.Repository
@@ -219,34 +264,34 @@ fun DiffViewer(diff: StructuredDiffDto, modifier: Modifier, language: String?) {
     val horizontalScrollState =
         key(diff.id, diff.baseCommitOid, diff.headCommitOid) { rememberScrollState() }
     // Draw actual lines immediately on expansion and restoration. Highlighting changes only spans.
-    val hunks =
-        remember(diff.id, diff.baseCommitOid, diff.headCommitOid) {
-            buildList<List<StructuredDiffLineDto>> {
-                var lines = mutableListOf<StructuredDiffLineDto>()
-                for (line in diff.lines) {
-                    if (line.type == StructuredDiffLineType.Hunk) {
-                        if (lines.isNotEmpty()) {
-                            add(lines)
-                            lines = mutableListOf()
-                        }
-                    } else {
-                        lines.add(line.copy(text = structuredDiffCodeText(line.text)))
-                    }
-                }
-                if (lines.isNotEmpty()) add(lines)
-            }
+    val projection =
+        remember(diff.id, diff.baseCommitOid, diff.headCommitOid, expansions) {
+            expansions.projection(diff)
         }
+    val hunks = projection.hunks
     var highlights by
-        remember(hunks, language, isDark) { mutableStateOf<List<HighlightedDiffHunk>>(emptyList()) }
-    LaunchedEffect(hunks, language, isDark) {
+        remember(projection, language, isDark) {
+            mutableStateOf(expansions.highlight(diff, language, isDark)?.hunks.orEmpty())
+        }
+    LaunchedEffect(projection, language, isDark, expanded) {
+        if (!expanded) return@LaunchedEffect
+        val cached = expansions.highlight(diff, language, isDark)
+        if (cached != null) {
+            highlights = cached.hunks
+            return@LaunchedEffect
+        }
         try {
-            highlights =
+            val completed =
                 withContext(Dispatchers.Default) {
                     hunks.map { lines ->
                         ensureActive()
                         highlightDiffHunk(context, lines, language, isDark)
                     }
                 }
+            ensureActive()
+            val result = DiffHighlight(language, isDark, completed)
+            expansions.cacheHighlight(diff, projection, result)
+            highlights = result.hunks
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -264,17 +309,10 @@ fun DiffViewer(diff: StructuredDiffDto, modifier: Modifier, language: String?) {
     val measurer = rememberTextMeasurer()
     // 行号沿用文件头图标的起始缩进；两侧按实际位数共用列宽，至少预留两位。
     val gutterInset = GlasmioListRowDefaults.horizontalPadding
-    val digits =
-        remember(hunks) {
-            maxOf(
-                2,
-                diff.lines.maxOfOrNull { maxOf(it.left ?: 0, it.right ?: 0) }?.toString()?.length
-                    ?: 1,
-            )
-        }
     val numberWidth =
         with(LocalDensity.current) {
-            measurer.measure("9".repeat(digits), style).size.width.toDp() + 8.dp
+            measurer.measure("9".repeat(projection.lineNumberDigits), style).size.width.toDp() +
+                8.dp
         }
     val markerWidth =
         with(LocalDensity.current) { measurer.measure("+", style).size.width.toDp() + 8.dp }

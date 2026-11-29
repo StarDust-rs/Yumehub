@@ -15,17 +15,15 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.yumeyucca.lucide.BookOpen
 import io.github.yumeyucca.lucide.Lucide
 import moe.yumeyuka.yumehub.data.api.dto.RepositoryDto
-import moe.yumeyuka.yumehub.locale.RepositoryStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.EmptyScene
-import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.locale.RepositoryStrings
 import moe.yumeyuka.yumehub.ui.component.EntryIcon
+import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
-import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.ReadingFooter
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
-import moe.yumeyuka.yumehub.ui.component.ListSection
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingCard
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.MarkdownPlaceholder
@@ -41,6 +39,8 @@ internal fun LazyListScope.RepositoryDetailScreen(
     onBrowseFiles: () -> Unit,
     onSwitchRef: (String) -> Unit,
     onLoadRefs: () -> Unit,
+    onRetryRepository: () -> Unit,
+    onRetryReadme: () -> Unit,
     // 只表示业务状态是否允许操作，栈顶归属在页面回调校验，不参与禁用配色。
     enabled: Boolean,
     onOpenIssues: (() -> Unit)? = null,
@@ -55,15 +55,12 @@ internal fun LazyListScope.RepositoryDetailScreen(
     val loaded = state.repository
     if (loaded is RepositoryLoad.Error) {
         item(key = "repository-error") {
-            if (loaded.cause?.isEmptyStateNetworkFailure() == true) {
-                OfflineEmptyState(Modifier.fillParentMaxHeight())
-            } else {
-                EmptyState(
-                    scene = EmptyScene.Inbox,
-                    title = loaded.message,
-                    modifier = Modifier.fillParentMaxHeight(),
-                )
-            }
+            ReadFailureState(
+                offline = loaded.cause?.isEmptyStateNetworkFailure() == true,
+                message = loaded.message,
+                retry = onRetryRepository,
+                modifier = Modifier.fillParentMaxHeight(),
+            )
         }
         return
     }
@@ -90,6 +87,7 @@ internal fun LazyListScope.RepositoryDetailScreen(
                 repository,
                 currentRef,
                 state.readme,
+                onRetryReadme,
                 overviewState,
                 enabled,
                 onToggleStar,
@@ -105,15 +103,12 @@ internal fun LazyListScope.RepositoryDetailScreen(
             val readme = state.readme
             if (readme is RepositoryLoad.Error) {
                 item(key = "readme-offline") {
-                    if (readme.cause?.isEmptyStateNetworkFailure() == true) {
-                        OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f))
-                    } else {
-                        EmptyState(
-                            scene = EmptyScene.Inbox,
-                            title = readme.message,
-                            modifier = Modifier.fillParentMaxHeight(0.65f),
-                        )
-                    }
+                    ReadFailureState(
+                        offline = readme.cause?.isEmptyStateNetworkFailure() == true,
+                        message = readme.message,
+                        retry = onRetryReadme,
+                        modifier = Modifier.fillParentMaxHeight(0.65f),
+                    )
                 }
                 return
             }
@@ -124,6 +119,7 @@ internal fun LazyListScope.RepositoryDetailScreen(
                 repositoryRootUrl = repository?.contentRoot(currentRef),
                 onOpenSource = onOpenSource,
                 scrollToAnchor = readmeAnchor,
+                onRetry = onRetryReadme,
             )
         }
     }
@@ -134,6 +130,7 @@ private fun LazyListScope.repositoryOverview(
     repository: RepositoryDto?,
     ref: String?,
     readme: RepositoryLoad<RepositoryTextPreview>,
+    onRetryReadme: () -> Unit,
     overview: RepositoryOverviewState,
     enabled: Boolean,
     onToggleStar: () -> Unit,
@@ -189,6 +186,7 @@ private fun LazyListScope.repositoryOverview(
             ref,
             repository?.contentRoot(ref),
             onOpenSource,
+            onRetry = onRetryReadme,
             overview = true,
         )
     }
@@ -236,9 +234,18 @@ private fun LazyListScope.repositoryReadme(
     repositoryRootUrl: String?,
     onOpenSource: (path: String?) -> Unit,
     scrollToAnchor: String?,
+    onRetry: () -> Unit,
 ) {
     readingItem(key = "repository-text") {
-        RepositoryReadmeCard(strings, preview, ref, repositoryRootUrl, onOpenSource, scrollToAnchor)
+        RepositoryReadmeCard(
+            strings,
+            preview,
+            ref,
+            repositoryRootUrl,
+            onOpenSource,
+            scrollToAnchor,
+            onRetry = onRetry,
+        )
     }
 }
 
@@ -250,13 +257,37 @@ private fun RepositoryReadmeCard(
     repositoryRootUrl: String?,
     onOpenSource: (String?) -> Unit,
     scrollToAnchor: String? = null,
+    onRetry: () -> Unit,
     overview: Boolean = false,
 ) {
-    // 没有 README 或加载失败时不占用任何卡片位置。
-    if (preview is RepositoryLoad.Error) return
+    if (preview is RepositoryLoad.Error) {
+        if (overview) {
+            GlasmioGroupedList {
+                GlasmioListRow(
+                    title = preview.message,
+                    detail = LocalAppStrings.current.Common.Retry,
+                    systemName = null,
+                    onClick = onRetry,
+                )
+            }
+        }
+        return
+    }
     val document = (preview as? RepositoryLoad.Ready)?.value
     val html = document?.html?.takeIf(String::isNotBlank)
-    if (preview is RepositoryLoad.Ready && html == null) return
+    if (preview is RepositoryLoad.Ready && html == null) {
+        preview.refreshError?.let { error ->
+            GlasmioGroupedList {
+                GlasmioListRow(
+                    title = error,
+                    detail = LocalAppStrings.current.Common.Retry,
+                    systemName = null,
+                    onClick = onRetry,
+                )
+            }
+        }
+        return
+    }
     val path = document?.path?.takeIf(String::isNotBlank)
     ReadingGroup(
         documentKey = html,
@@ -293,6 +324,16 @@ private fun RepositoryReadmeCard(
                         }
                     }
             }
+        }
+    }
+    (preview as? RepositoryLoad.Ready)?.refreshError?.let { error ->
+        GlasmioGroupedList {
+            GlasmioListRow(
+                title = error,
+                detail = LocalAppStrings.current.Common.Retry,
+                systemName = null,
+                onClick = onRetry,
+            )
         }
     }
 }

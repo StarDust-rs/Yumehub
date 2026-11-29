@@ -27,14 +27,14 @@ import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReadingTextPlaceholder
-import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
-import moe.yumeyuka.yumehub.ui.navigation.EditorSession
-import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
+import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
+import moe.yumeyuka.yumehub.ui.navigation.EditorSession
+import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
+import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorBackdropSource
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorContentInsets
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorHeaderHeight
-import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 
 @Composable
 fun EditorPage(session: EditorSession) {
@@ -119,12 +119,11 @@ private fun EditorSessionPage(session: EditorSession) {
                                             .then(LocalEditorBackdropSource.current),
                                 ) {
                                     CodeTextEditor(
-                                        source = session.source,
+                                        state = markdown,
                                         onSourceChange = session::changeSource,
                                         modifier = Modifier.fillMaxSize(),
                                         language = session.language,
                                         editable = enabled,
-                                        state = markdown,
                                         wordWrap = session.wordWrap,
                                         lineNumbers = session.lineNumbers,
                                         fontSize = session.fontSize,

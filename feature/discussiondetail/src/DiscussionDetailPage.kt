@@ -88,8 +88,6 @@ fun DiscussionDetailPage(
         } else null
     val comments = state.comments
     val window = comments?.state?.collectAsStateWithLifecycle()?.value
-    LoadFailureToast(window?.error, strings.Activity.LoadFailed)
-    if (state.failed) LoadFailureToast(Unit, strings.Activity.LoadFailed)
     if (state.actionFailed) LoadFailureToast(Unit, strings.Activity.ActionFailed)
     DiscussionReactionFailureToast(viewModel, strings.Activity.ActionFailed)
     AppPage(
@@ -133,19 +131,33 @@ fun DiscussionDetailPage(
                             else -> strings.Common.MutationNotSubmitted
                         },
                     detail = strings.Common.MutationReconcile.takeIf { uncertain },
-                    onClick = if (uncertain) viewModel::revalidate else null,
+                    onClick =
+                        if (uncertain && host.navigationEnabled) {
+                            if (state.commentPhase == WritePhase.UNCERTAIN)
+                                viewModel::reconcileCommentThread
+                            else viewModel::revalidate
+                        } else null,
                 )
             }
-        if (detail == null && state.failed)
+        val submissionId = state.uncertainCommentSubmissionId
+        if (detail != null && submissionId != null && host.navigationEnabled) {
+            item(key = "discussion-comment-recovery") {
+                MutationRecoveryRow(submissionId, strings.WorkDetail.RecoveryMessage) { id ->
+                    if (host.navigationEnabled) viewModel.acknowledgeComment(id)
+                }
+            }
+        }
+        if (state.failed)
             item(key = "discussion-detail-retry") {
-                if (state.failure?.isEmptyStateNetworkFailure() == true) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight())
-                } else {
-                    EmptyState(
-                        scene = EmptyScene.Inbox,
-                        title = strings.Activity.LoadFailed,
+                if (detail == null) {
+                    ReadFailureState(
+                        offline = state.failure?.isEmptyStateNetworkFailure() == true,
+                        message = strings.Activity.LoadFailed,
+                        retry = viewModel::load,
                         modifier = Modifier.fillParentMaxHeight(),
                     )
+                } else {
+                    ReadFailureRow(strings.Activity.LoadFailed, viewModel::load)
                 }
             }
         if (detail != null || !state.failed) {
@@ -489,6 +501,7 @@ internal data class DiscussionDetailState(
     val answerPhase: WritePhase = WritePhase.IDLE,
     val pollPhase: WritePhase = WritePhase.IDLE,
     val commentPhase: WritePhase = WritePhase.IDLE,
+    val uncertainCommentSubmissionId: String? = null,
 ) {
     val failed: Boolean get() = failure != null
 }
@@ -572,7 +585,12 @@ internal class DiscussionDetailViewModel(
         detailObserversStarted = true
         viewModelScope.launch {
             coord.observeCommand(commentKey(detail.id)).collect { cmd ->
-                mutableState.update { it.copy(commentPhase = cmd.phase) }
+                val previousId = state.value.uncertainCommentSubmissionId
+                val uncertainId = cmd.submissionId.takeIf { cmd.phase == WritePhase.UNCERTAIN }
+                mutableState.update {
+                    it.copy(commentPhase = cmd.phase, uncertainCommentSubmissionId = uncertainId)
+                }
+                if (uncertainId != null && uncertainId != previousId) reconcileCommentThread()
             }
         }
         detail.poll?.let { poll ->
@@ -626,7 +644,6 @@ internal class DiscussionDetailViewModel(
 
     private fun present(detail: GithubDiscussionDetail) {
         confirmedDetail = detail
-        startDetailObservers(detail)
         val up = coordinator.current(upvoteKey(detail.id)).visible
         val previous = state.value
         val comments =
@@ -648,11 +665,25 @@ internal class DiscussionDetailViewModel(
                 failure = null,
             )
         }
+        startDetailObservers(detail)
     }
 
     fun load() = request(force = state.value.failed)
 
     fun revalidate() = request(force = true)
+
+    fun reconcileCommentThread() {
+        state.value.comments?.load(ThreadDirection.Latest)
+        revalidate()
+    }
+
+    fun acknowledgeComment(submissionId: String) {
+        val discussionId = state.value.detail?.id ?: return
+        val current = coordinator.currentCommand(commentKey(discussionId))
+        if (current.phase == WritePhase.UNCERTAIN && current.submissionId == submissionId) {
+            coordinator.acknowledge(submissionId)
+        }
+    }
 
     private fun request(force: Boolean) {
         if (job?.isActive == true) return
@@ -911,16 +942,23 @@ internal class DiscussionDetailViewModel(
         }
     }
 
+    private fun canSubmitComment(key: MutationKey<CommandAccepted>): Boolean =
+        coordinator.currentCommand(key).phase.let {
+            it != WritePhase.PENDING && it != WritePhase.UNCERTAIN
+        }
+
     fun commentEditor(title: String): EditorSession? {
-        val detail = state.value.detail ?: return null
+        val current = state.value
+        val detail = current.detail ?: return null
+        if (!current.draftReady || current.commentPhase == WritePhase.PENDING) return null
+        val key = commentKey(detail.id)
         lateinit var editor: EditorSession
         editor =
             EditorSession(
                 title = title,
                 kind = EditorSessionKind.Markdown,
                 source = commentDraft,
-                submitEnabled =
-                    validComment(commentDraft) && state.value.commentPhase != WritePhase.UNCERTAIN,
+                submitEnabled = validComment(commentDraft) && canSubmitComment(key),
                 pageUrl = detail.url,
                 repositoryRootUrl = "https://github.com/${route.owner}/${route.name}",
                 submitLabel = CurrentAppStrings.current.WorkDetail.Publish,
@@ -928,8 +966,7 @@ internal class DiscussionDetailViewModel(
                     commentDraft = text
                     drafts.save(account, draftKey, text)
                     editor.update(
-                        submitEnabled =
-                            validComment(text) && state.value.commentPhase != WritePhase.UNCERTAIN,
+                        submitEnabled = validComment(text) && canSubmitComment(key),
                         error = null,
                     )
                 },
@@ -939,8 +976,10 @@ internal class DiscussionDetailViewModel(
     }
 
     private fun submitComment(discussionId: String, editor: EditorSession) {
+        val key = commentKey(discussionId)
         val body = editor.source
-        if (!validComment(body) || state.value.commentPhase == WritePhase.UNCERTAIN) return
+        if (state.value.detail?.id != discussionId || !validComment(body) || !canSubmitComment(key))
+            return
         editor.update(submitting = true, submitEnabled = false, error = null)
         viewModelScope.launch {
             val coord = coordinator
@@ -953,7 +992,6 @@ internal class DiscussionDetailViewModel(
                 )
                 return@launch
             }
-            val key = commentKey(discussionId)
             val store = drafts
             val login = account
             val storedKey = draftKey
@@ -966,18 +1004,17 @@ internal class DiscussionDetailViewModel(
                         source.addComment(login, discussionId, route.parentId, body)
                         CommandAccepted
                     },
+                    // Without a returned comment ID, the thread is only for manual inspection.
                     readBack = { null },
                 )
             val cmd = receipt?.await() ?: coord.currentCommand(key)
             if (receipt != null && cmd.phase == WritePhase.IDLE) {
                 if (commentDraft == body) commentDraft = ""
-                state.value.comments?.load(ThreadDirection.Latest)
-                revalidate()
+                reconcileCommentThread()
                 editor.update(submitting = false)
                 editor.complete()
             } else {
                 val unknown = cmd.phase == WritePhase.UNCERTAIN
-                if (unknown) revalidate()
                 editor.update(
                     submitting = false,
                     editable = true,

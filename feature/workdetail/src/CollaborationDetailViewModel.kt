@@ -61,8 +61,8 @@ import moe.yumeyuka.yumehub.data.storage.mmkv.CommentDraftStore
 import moe.yumeyuka.yumehub.locale.CurrentAppStrings
 import moe.yumeyuka.yumehub.ui.component.MarkdownEditorState
 import moe.yumeyuka.yumehub.ui.component.diffContainsLine
-import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import moe.yumeyuka.yumehub.ui.navigation.EditorSession
+import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import retrofit2.HttpException
 
@@ -140,6 +140,7 @@ internal data class CollaborationDetailUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val coldFailure: Throwable? = null,
+    val redirectKind: CollaborationKind? = null,
     val browserUrl: String? = null,
     val mergePhase: WritePhase = WritePhase.IDLE,
     val projectTitles: List<String>? = null,
@@ -842,6 +843,10 @@ internal class CollaborationDetailViewModel(
                 ?: if (cached.data != null && rawItem == null) {
                     WorkDetailTypeMismatchException()
                 } else null
+        val redirectKind =
+            (cached.error as? WorkDetailTypeMismatchException)?.actualKind?.takeIf {
+                kind == CollaborationKind.Issue && it == CollaborationKind.PullRequest
+            }
         val canComment =
             item != null &&
                 viewerLogin.isNotBlank() &&
@@ -859,9 +864,10 @@ internal class CollaborationDetailViewModel(
                 coord?.current(detail.keys.property(WorkProperty.Projects))?.visible?.map {
                     it.title
                 },
-            loading = cached.loading,
-            error = failure?.let(::collaborationErrorMessage),
-            coldFailure = failure.takeIf { item == null },
+            loading = cached.loading || redirectKind != null,
+            error = failure?.takeIf { redirectKind == null }?.let(::collaborationErrorMessage),
+            coldFailure = failure.takeIf { item == null && redirectKind == null },
+            redirectKind = redirectKind,
             browserUrl = githubBrowserUrl(item?.htmlUrl),
             canComment = canComment,
             canReview =

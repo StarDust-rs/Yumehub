@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -107,17 +106,9 @@ internal fun AppListPage(
     topBarState: TopAppBarState? = null,
     modifier: Modifier = Modifier,
     showTitle: Boolean = true,
-    titleLoading: Boolean = false,
     smallTitle: String? = null,
-    titleLeading: (@Composable () -> Unit)? = null,
-    titleSubtitle: String? = null,
-    titleMaxLines: Int = 1,
-    titleStyle: TextStyle? = null,
     titleSuffix: String? = null,
-    titleEyebrow: (@Composable () -> Unit)? = null,
-    titleTrailing: (@Composable () -> Unit)? = null,
-    titleFooter: (@Composable () -> Unit)? = null,
-    titleOnClick: (() -> Unit)? = null,
+    largeTitleOptions: LargeTitleOptions = LargeTitleOptions(),
     navigation: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     horizontalPadding: Dp = PageHorizontalPadding,
@@ -177,16 +168,8 @@ internal fun AppListPage(
                     PageTopBar(
                         title = smallTitle ?: if (showTitle) title else "",
                         largeTitle = if (showTitle) title else "",
-                        largeTitleLoading = titleLoading,
-                        largeTitleLeading = titleLeading,
-                        largeTitleSubtitle = titleSubtitle,
-                        largeTitleMaxLines = titleMaxLines,
-                        largeTitleStyle = titleStyle,
                         largeTitleSuffix = if (showTitle) titleSuffix else null,
-                        largeTitleEyebrow = titleEyebrow,
-                        largeTitleTrailing = titleTrailing,
-                        largeTitleFooter = titleFooter,
-                        largeTitleOnClick = titleOnClick,
+                        largeTitleOptions = largeTitleOptions,
                         backgroundColor = pageBackground,
                         scrollBehavior = scrollBehavior,
                         isContentScrolled = isContentScrolled,

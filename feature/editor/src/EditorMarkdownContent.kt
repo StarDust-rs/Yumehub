@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,15 +52,16 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AnimatedIcon
 import moe.yumeyuka.yumehub.ui.component.EditorDock
 import moe.yumeyuka.yumehub.ui.component.EditorDockActionSize
-import moe.yumeyuka.yumehub.ui.component.MarkdownEditorToolbar
-import moe.yumeyuka.yumehub.ui.component.MarkdownPreview
 import moe.yumeyuka.yumehub.ui.component.LocalEditorFocusReady
 import moe.yumeyuka.yumehub.ui.component.MarkdownEditAction
 import moe.yumeyuka.yumehub.ui.component.MarkdownEditorState
+import moe.yumeyuka.yumehub.ui.component.MarkdownEditorToolbar
+import moe.yumeyuka.yumehub.ui.component.MarkdownPreview
 import moe.yumeyuka.yumehub.ui.component.rememberMarkdownSelectionModifier
 import moe.yumeyuka.yumehub.ui.component.text.GlasmioEditableText
-import moe.yumeyuka.yumehub.ui.navigation.EditorSession
 import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
+import moe.yumeyuka.yumehub.ui.navigation.EditorSession
+import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorBackdropSource
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorContentInsets
 import moe.yumeyuka.yumehub.ui.theme.EditorFontFamily
@@ -72,11 +74,13 @@ internal fun EditorMarkdownContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = GlasmioTheme.colors
+    val host = requireNotNull(LocalAppPageHost.current)
     val contentInsets = LocalEditorContentInsets.current
     val editorContentHorizontalPadding = 16.dp
     val commonStrings = LocalAppStrings.current.Common
     val markdownStrings = LocalAppStrings.current.Markdown
-    var preview by rememberSaveable(session.id, session.pageUrl) { mutableStateOf(session.previewOnOpen) }
+    var preview by
+        rememberSaveable(session.id, session.pageUrl) { mutableStateOf(session.previewOnOpen) }
     var previousEditable by remember(session) { mutableStateOf(session.editable) }
     val focusRequester = remember(session) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -87,7 +91,7 @@ internal fun EditorMarkdownContent(
     val fileReady = fileReadStatus == null
     val enabled = fileReady && session.editable && !session.submitting && !session.closeRequested
     val selectionMenu =
-        rememberMarkdownSelectionModifier(state, enabled, session::changeSource)
+        rememberMarkdownSelectionModifier(state, enabled && !preview, session::changeSource)
     LaunchedEffect(session, session.editable) {
         if (!previousEditable && session.editable && preview) {
             preview = false
@@ -130,77 +134,33 @@ internal fun EditorMarkdownContent(
             DisposableEffect(focusRequester) {
                 onDispose { editorPlaced = false }
             }
-                GlasmioEditableText(
-                    value = state.value,
-                    onValueChange = {
-                        if (enabled && !preview) {
-                            state.edit(it)
-                            session.changeSource(state.value.text)
-                        }
-                    },
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .focusRequester(focusRequester)
-                            .onGloballyPositioned { editorPlaced = true }
-                            .onFocusChanged { editorFocused = it.isFocused }
-                            .then(selectionMenu),
-                    enabled = !session.submitting,
-                    readOnly = !session.editable || session.closeRequested || preview,
-                    textStyle =
-                        GlasmioTheme.textStyles.body.copy(
-                            color = GlasmioTheme.colors.content,
-                            fontFamily = EditorFontFamily,
-                            fontSize = 16.sp,
-                            lineHeight = 24.sp,
-                        ),
-                    singleLine = false,
-                    maxLines = Int.MAX_VALUE,
-                    topViewportInset = contentInsets.calculateTopPadding(),
-                    bottomViewportInset = dockClearance,
-                    contentPadding =
-                        PaddingValues(
-                            start = editorContentHorizontalPadding,
-                            end = editorContentHorizontalPadding,
-                            top = contentInsets.calculateTopPadding() + 16.dp,
-                            bottom = dockClearance,
-                        ),
-                )
-        }
-        val source = session.source
-        val html = session.readHtml
-        if (fileReady && preview && remember(source, html) { source.isBlank() && html.isNullOrBlank() }) {
-            GlasmioListRow(
-                title = LocalAppStrings.current.Repository.ContentEmpty,
-                modifier = Modifier.padding(top = contentInsets.calculateTopPadding()),
-                systemName = null,
-            )
-        } else if (fileReady && preview) {
-            MarkdownPreview(
-                text = source,
-                html = html,
-                visible = true,
+            GlasmioEditableText(
+                value = state.value,
+                onValueChange = {
+                    if (enabled && !preview) {
+                        state.edit(it)
+                        session.changeSource(state.value.text)
+                    }
+                },
                 modifier =
-                    Modifier.matchParentSize().zIndex(1f).layout {
-                        measurable,
-                        constraints ->
-                        // 外层按键盘逐帧收缩；预览按无键盘高度固定测量，避免收起键盘时逐帧
-                        // resize WebView 产生空白帧。超出部分位于键盘区域之下。
-                        val keyboardHeight =
-                            (imeInsets.getBottom(this) - navigationInsets.getBottom(this))
-                                .coerceAtLeast(0)
-                        val height = constraints.maxHeight + keyboardHeight
-                        val placeable =
-                            measurable.measure(
-                                constraints.copy(minHeight = height, maxHeight = height),
-                            )
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(0, 0)
-                        }
-                    },
-                pageUrl = session.pageUrl,
-                repositoryRootUrl = session.repositoryRootUrl,
-                scrollToAnchor = session.scrollToAnchor,
-                onOpenLink = session::openMarkdownLink,
+                    Modifier.fillMaxSize()
+                        .focusRequester(focusRequester)
+                        .onGloballyPositioned { editorPlaced = true }
+                        .onFocusChanged { editorFocused = it.isFocused }
+                        .then(selectionMenu),
+                enabled = !session.submitting,
+                readOnly = !session.editable || session.closeRequested || preview,
+                textStyle =
+                    GlasmioTheme.textStyles.body.copy(
+                        color = GlasmioTheme.colors.content,
+                        fontFamily = EditorFontFamily,
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                    ),
+                singleLine = false,
+                maxLines = Int.MAX_VALUE,
+                topViewportInset = contentInsets.calculateTopPadding(),
+                bottomViewportInset = dockClearance,
                 contentPadding =
                     PaddingValues(
                         start = editorContentHorizontalPadding,
@@ -209,6 +169,59 @@ internal fun EditorMarkdownContent(
                         bottom = dockClearance,
                     ),
             )
+        }
+        if (fileReady) {
+            val source = session.source
+            val html = session.readHtml
+            val empty = remember(source, html) { source.isBlank() && html.isNullOrBlank() }
+            val previewVisible = preview && !empty
+            val pageUrl = session.pageUrl
+            key(pageUrl) {
+                // MarkdownPreview mounts only on first display, then stays behind the editor.
+                MarkdownPreview(
+                    text = source,
+                    html = html,
+                    visible = previewVisible,
+                    modifier =
+                        Modifier.matchParentSize().zIndex(if (previewVisible) 1f else -1f).layout {
+                            measurable,
+                            constraints ->
+                            // 外层按键盘逐帧收缩；预览按无键盘高度固定测量，避免收起键盘时逐帧
+                            // resize WebView 产生空白帧。超出部分位于键盘区域之下。
+                            val keyboardHeight =
+                                (imeInsets.getBottom(this) - navigationInsets.getBottom(this))
+                                    .coerceAtLeast(0)
+                            val height = constraints.maxHeight + keyboardHeight
+                            val placeable =
+                                measurable.measure(
+                                    constraints.copy(minHeight = height, maxHeight = height),
+                                )
+                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                placeable.place(0, 0)
+                            }
+                        },
+                    pageUrl = pageUrl,
+                    repositoryRootUrl = session.repositoryRootUrl,
+                    scrollToAnchor = session.scrollToAnchor,
+                    onOpenLink = { url ->
+                        !host.navigationEnabled || session.openMarkdownLink(url, host.onOpenEditor)
+                    },
+                    contentPadding =
+                        PaddingValues(
+                            start = editorContentHorizontalPadding,
+                            end = editorContentHorizontalPadding,
+                            top = contentInsets.calculateTopPadding() + 16.dp,
+                            bottom = dockClearance,
+                        ),
+                )
+            }
+            if (preview && empty) {
+                GlasmioListRow(
+                    title = LocalAppStrings.current.Repository.ContentEmpty,
+                    modifier = Modifier.padding(top = contentInsets.calculateTopPadding()),
+                    systemName = null,
+                )
+            }
         }
         CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
             Row(

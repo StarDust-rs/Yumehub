@@ -8,8 +8,10 @@ import androidx.paging.cachedIn
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.serializer
@@ -20,12 +22,14 @@ import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.cache.MutationCoordinator
 import moe.yumeyuka.yumehub.data.cache.MutationKey
 import moe.yumeyuka.yumehub.data.cache.MutationKind
+import moe.yumeyuka.yumehub.data.cache.WriteOutcome
 import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.cache.relationshipCacheTag
 import moe.yumeyuka.yumehub.data.repository.DashboardFeedRepository
 import moe.yumeyuka.yumehub.data.repository.ProfileRepository
 import moe.yumeyuka.yumehub.data.repository.ProfileUnavailableException
 import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
+import moe.yumeyuka.yumehub.locale.CurrentAppStrings
 
 internal class FollowViewModel(
     private val api: GitHubGraphQlApi,
@@ -49,9 +53,9 @@ internal data class UserProfileState(
     val unavailable: Boolean = false,
     val following: Boolean? = null,
     val followSubmitting: Boolean = false,
-    val followFailed: Boolean = false,
     val followPhase: WritePhase = WritePhase.IDLE,
     val followUncertain: Boolean = false,
+    val readmeRetrying: Boolean = false,
 )
 
 internal class UserProfileViewModel(
@@ -62,6 +66,8 @@ internal class UserProfileViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(UserProfileState())
     val state = mutableState.asStateFlow()
+    private val mutableFollowMessages = Channel<String>(Channel.BUFFERED)
+    val followMessages = mutableFollowMessages.receiveAsFlow()
     private val account = repository.account
     private var confirmedProfile: ProfileDto? = null
     private val following =
@@ -149,7 +155,6 @@ internal class UserProfileViewModel(
                         profile = projectedProfile ?: it.profile,
                         following = projectedFollowing,
                         followSubmitting = write.phase == WritePhase.PENDING,
-                        followFailed = write.phase == WritePhase.REJECTED,
                         followPhase = write.phase,
                         followUncertain = write.phase == WritePhase.UNCERTAIN,
                     )
@@ -182,8 +187,9 @@ internal class UserProfileViewModel(
                     if (coord != null && initialLogin != null) {
                         coord.beginRead(followKeyFor(initialLogin))
                     } else null
-                val profile = repository.loadUserForAccount(account, login, nodeId)
+                val loaded = repository.loadUserForAccount(account, login, nodeId)
                 if (repository.account != account) throw CancellationException("Account changed")
+                val profile = loaded.keepReadmeFrom(confirmedProfile)
                 confirmedProfile = profile
                 mutableState.update { it.copy(profile = profile, unavailable = false) }
                 ensureFollowObserver(profile.login)
@@ -244,25 +250,27 @@ internal class UserProfileViewModel(
 
     fun retryReadme() {
         val profile = confirmedProfile ?: return
-        if (loadJob?.isActive == true || readmeJob?.isActive == true || profile.readmeResolved)
+        if (loadJob?.isActive == true || readmeJob?.isCompleted == false || profile.readmeResolved)
             return
         readmeJob = viewModelScope.launch {
-            val result =
-                try {
-                    repository.loadProfileReadme(account, profile)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
+            mutableState.update { it.copy(readmeRetrying = true) }
+            try {
+                val result = repository.loadProfileReadme(account, profile)
+                if (
+                    repository.account != account ||
+                        confirmedProfile !== profile ||
+                        !result.readmeResolved
+                )
                     return@launch
-                }
-            if (
-                repository.account != account ||
-                    confirmedProfile !== profile ||
-                    !result.readmeResolved
-            )
-                return@launch
-            confirmedProfile = profile.withReadme(result)
-            mutableState.update { it.copy(profile = it.profile?.withReadme(result)) }
+                confirmedProfile = profile.withReadme(result)
+                mutableState.update { it.copy(profile = it.profile?.withReadme(result)) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the profile and leave the README retry available.
+            } finally {
+                mutableState.update { it.copy(readmeRetrying = false) }
+            }
         }
     }
 
@@ -286,13 +294,18 @@ internal class UserProfileViewModel(
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
-                        mutableState.update { it.copy(followFailed = true) }
+                        if (repository.account == account) {
+                            mutableFollowMessages.trySend(
+                                CurrentAppStrings.current.Profile.FollowFailed,
+                            )
+                        }
                         return@launch
                     }
+            if (repository.account != account) return@launch
             ensureFollowObserver(profile.login)
             val key = followKeyFor(profile.login)
-            val accepted =
-                coord.submit(
+            val outcome =
+                coord.submitForOutcome(
                     key,
                     confirmed = confirmedProfile?.viewerIsFollowing ?: selected,
                     desired = target,
@@ -327,9 +340,15 @@ internal class UserProfileViewModel(
                         }
                     },
                 )
-            if (!accepted) {
-                mutableState.update { it.copy(followUncertain = true) }
-            }
+            val message =
+                when (outcome.await()) {
+                    is WriteOutcome.Rejected -> CurrentAppStrings.current.Profile.FollowFailed
+                    WriteOutcome.Uncertain -> CurrentAppStrings.current.Common.MutationUncertain
+                    WriteOutcome.Confirmed,
+                    WriteOutcome.NotSent -> null
+                }
+            if (repository.account == account && message != null)
+                mutableFollowMessages.trySend(message)
         }
     }
 
@@ -348,10 +367,6 @@ internal class UserProfileViewModel(
             }
         }
     }
-
-    fun dismissFollowError() {
-        mutableState.update { it.copy(followFailed = false) }
-    }
 }
 
 internal fun ProfileDto.withReadme(document: ProfileDto): ProfileDto =
@@ -360,3 +375,16 @@ internal fun ProfileDto.withReadme(document: ProfileDto): ProfileDto =
         readmePath = document.readmePath,
         readmeResolved = document.readmeResolved,
     )
+
+/** A partial profile refresh must not replace a readable document with an unresolved one. */
+internal fun ProfileDto.keepReadmeFrom(previous: ProfileDto?): ProfileDto =
+    if (
+        !readmeResolved &&
+            readmeHtml.isNullOrBlank() &&
+            previous != null &&
+            previous.login.equals(login, ignoreCase = true) &&
+            previous.isOrganization == isOrganization &&
+            !previous.readmeHtml.isNullOrBlank()
+    ) {
+        copy(readmeHtml = previous.readmeHtml, readmePath = previous.readmePath)
+    } else this

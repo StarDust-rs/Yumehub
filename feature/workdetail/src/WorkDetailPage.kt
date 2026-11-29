@@ -31,16 +31,19 @@ import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.repository.RepositoryActivityEntry
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
+import moe.yumeyuka.yumehub.data.repository.ThreadWindowState
+import moe.yumeyuka.yumehub.data.repository.WorkTimelineEntry
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.rememberDiffExpansions
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
+import moe.yumeyuka.yumehub.ui.navigation.LocalRouteEntryReady
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -66,6 +69,7 @@ fun WorkDetailPage(
     onOpenCommitGroup: (List<RepositoryActivityEntry>) -> Unit,
     onOpenCommit: (String) -> Unit,
     onOpenWork: (String, String, CollaborationKind, Int) -> Unit,
+    onResolveKind: (CollaborationKind) -> Unit,
     title: String? = null,
 ) {
     val viewModel: CollaborationDetailViewModel =
@@ -81,7 +85,7 @@ fun WorkDetailPage(
         viewModel,
         DataDomain.Work,
         refreshOnFirstActivation = false,
-        enabled = !state.submitting,
+        enabled = !state.submitting && state.redirectKind == null,
         pollWhileVisible = state.item?.state == "open",
         onRefresh = viewModel::revalidate,
     )
@@ -94,6 +98,11 @@ fun WorkDetailPage(
     var mergeVisible by rememberSaveable { mutableStateOf(false) }
     var subscriptionVisible by rememberSaveable { mutableStateOf(false) }
     val currentPage = host.isCurrent
+    val entryReady = LocalRouteEntryReady.current
+    LaunchedEffect(viewModel, state.redirectKind, currentPage, entryReady) {
+        // Let the original route finish entering before replacing it.
+        if (entryReady && host.navigationEnabled) state.redirectKind?.let(onResolveKind)
+    }
     val issueEditor = viewModel.issueMetadata
     val issueMetadata by issueEditor.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -141,9 +150,11 @@ fun WorkDetailPage(
             }
             ?.collectAsStateWithLifecycle()
             ?.value as? RevalidationState.Failed
-    val timeline =
+    val timeline: ThreadWindowState<WorkTimelineEntry>? =
         if (state.section == CollaborationSection.Discussion) {
-            viewModel.timeline.state.collectAsStateWithLifecycle().value
+            // An issue link may be a PR alias; wait for detail before loading its timeline.
+            if (kind == CollaborationKind.Issue && state.item == null) ThreadWindowState()
+            else viewModel.timeline.state.collectAsStateWithLifecycle().value
         } else null
     val activityGroups =
         remember(timeline?.items) {

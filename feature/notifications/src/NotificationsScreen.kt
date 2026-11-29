@@ -1,33 +1,25 @@
 package moe.yumeyuka.yumehub.feature.notifications
 
 import androidx.compose.foundation.layout.Box
-import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.core.systemGray5
+import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.ui.*
-import io.github.yumeyucca.lucide.*
 import moe.yumeyuka.yumehub.data.api.dto.NotificationDto
 import moe.yumeyuka.yumehub.data.api.dto.NotificationPreviewDto
-import moe.yumeyuka.yumehub.locale.NotificationsStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.locale.NotificationsStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
-import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.cardItemMotion
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 
@@ -38,10 +30,10 @@ internal fun LazyListScope.NotificationsScreen(
     hasActiveSearch: Boolean,
     onLoadMore: () -> Unit,
     onLoadPrevious: () -> Unit,
-    onOpenTarget: (NotificationTarget) -> Unit,
-    onOpenNotification: (NotificationDto) -> Unit,
+    onOpenNotification: (NotificationDto, NotificationTarget) -> Unit,
     onThreadActions: (NotificationDto) -> Unit,
     onRetryAction: () -> Unit,
+    onRetryInitialLoad: () -> Unit,
     onRetryWindow: () -> Unit,
     retryLabel: String,
     onToggleSelection: (String) -> Unit,
@@ -82,15 +74,12 @@ internal fun LazyListScope.NotificationsScreen(
     state.loadError?.let { error ->
         if (!state.hasCachedContent) {
             item(key = "notifications-offline") {
-                if (error.isEmptyStateNetworkFailure()) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight())
-                } else {
-                    EmptyState(
-                        scene = EmptyScene.Inbox,
-                        title = error.messageForUser(),
-                        modifier = Modifier.fillParentMaxHeight(),
-                    )
-                }
+                ReadFailureState(
+                    offline = error.isEmptyStateNetworkFailure(),
+                    message = error.messageForUser(),
+                    retry = onRetryInitialLoad,
+                    modifier = Modifier.fillParentMaxHeight(),
+                )
             }
         }
     }
@@ -129,7 +118,6 @@ internal fun LazyListScope.NotificationsScreen(
                 notification?.threadId in state.selectedThreadIds,
                 notification?.threadId in state.uncertainThreadIds,
                 onToggleSelection,
-                onOpenTarget,
                 onOpenNotification,
                 onThreadActions,
             )
@@ -289,8 +277,7 @@ private fun NotificationRow(
     isSelected: Boolean,
     uncertain: Boolean,
     onToggleSelection: (String) -> Unit,
-    onOpenTarget: (NotificationTarget) -> Unit,
-    onOpenNotification: (NotificationDto) -> Unit,
+    onOpenNotification: (NotificationDto, NotificationTarget) -> Unit,
     onThreadActions: (NotificationDto) -> Unit,
 ) {
     val target = remember(notification) { notification?.toTarget() }
@@ -312,8 +299,7 @@ private fun NotificationRow(
                     isSelecting ->
                         threadId?.takeIf { enabled }?.let { id -> { onToggleSelection(id) } }
                     notification != null && target != null -> ({
-                            onOpenNotification(notification)
-                            onOpenTarget(target)
+                            onOpenNotification(notification, target)
                         })
                     else -> null
                 },

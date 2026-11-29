@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -18,6 +19,19 @@ import io.github.neoruaa.glasmio.glass.LocalGlassSurfaceBrightness
 import io.github.neoruaa.glasmio.glass.LocalGlassSurfaceStyle
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 
+@Immutable
+internal data class LargeTitleOptions(
+    val loading: Boolean = false,
+    val leading: (@Composable () -> Unit)? = null,
+    val subtitle: String? = null,
+    val maxLines: Int = 1,
+    val style: TextStyle? = null,
+    val eyebrow: (@Composable () -> Unit)? = null,
+    val trailing: (@Composable () -> Unit)? = null,
+    val footer: (@Composable () -> Unit)? = null,
+    val onClick: (() -> Unit)? = null,
+)
+
 /** 官方 Miuix 顶栏与大小标题联动，只适配原有返回和 Action 槽。 */
 @Composable
 internal fun PageTopBar(
@@ -27,22 +41,13 @@ internal fun PageTopBar(
     isContentScrolled: Boolean,
     modifier: Modifier = Modifier,
     largeTitle: String = title,
-    largeTitleLoading: Boolean = false,
-    largeTitleLeading: (@Composable () -> Unit)? = null,
-    largeTitleSubtitle: String? = null,
-    largeTitleMaxLines: Int = 1,
-    largeTitleStyle: TextStyle? = null,
     largeTitleSuffix: String? = null,
-    largeTitleEyebrow: (@Composable () -> Unit)? = null,
-    largeTitleTrailing: (@Composable () -> Unit)? = null,
-    largeTitleFooter: (@Composable () -> Unit)? = null,
-    largeTitleOnClick: (() -> Unit)? = null,
+    largeTitleOptions: LargeTitleOptions = LargeTitleOptions(),
     contentModifier: Modifier = Modifier,
     navigation: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val sharedHeader =
-        LocalHeaderMotion.current != null && LocalHeaderEntryKey.current != null
+    val sharedHeader = LocalHeaderMotion.current != null && LocalHeaderEntryKey.current != null
     CompositionLocalProvider(
         LocalGlassSurfaceBrightness provides 1f,
         LocalGlassSurfaceStyle provides GlassSurfaceStyle.Navigation,
@@ -51,16 +56,8 @@ internal fun PageTopBar(
         MiuixGlassTopAppBar(
             title = title,
             largeTitle = largeTitle,
-            largeTitleLoading = largeTitleLoading,
-            largeTitleLeading = largeTitleLeading,
-            largeTitleSubtitle = largeTitleSubtitle,
-            largeTitleMaxLines = largeTitleMaxLines,
-            largeTitleStyle = largeTitleStyle,
             largeTitleSuffix = largeTitleSuffix,
-            largeTitleEyebrow = largeTitleEyebrow,
-            largeTitleTrailing = largeTitleTrailing,
-            largeTitleFooter = largeTitleFooter,
-            largeTitleOnClick = largeTitleOnClick,
+            largeTitleOptions = largeTitleOptions,
             backgroundColor = backgroundColor,
             scrollBehavior = scrollBehavior,
             isContentScrolled = isContentScrolled,

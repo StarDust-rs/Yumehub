@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
@@ -34,22 +33,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun MiuixGlassTopAppBar(
     title: String,
     largeTitle: String,
-    largeTitleLoading: Boolean = false,
     backgroundColor: Color,
     scrollBehavior: ScrollBehavior,
     isContentScrolled: Boolean,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
-    largeTitleLeading: (@Composable () -> Unit)? = null,
-    largeTitleSubtitle: String? = null,
-    largeTitleMaxLines: Int = 1,
-    largeTitleStyle: TextStyle? = null,
     largeTitleSuffix: String? = null,
-    largeTitleEyebrow: (@Composable () -> Unit)? = null,
-    largeTitleTrailing: (@Composable () -> Unit)? = null,
-    largeTitleFooter: (@Composable () -> Unit)? = null,
-    largeTitleOnClick: (() -> Unit)? = null,
+    largeTitleOptions: LargeTitleOptions = LargeTitleOptions(),
     actions: @Composable () -> Unit = {},
 ) {
     val source =
@@ -75,7 +66,7 @@ internal fun MiuixGlassTopAppBar(
         MiuixTopAppBarLayout(
             title = title,
             largeTitle = largeTitle,
-            largeTitleLoading = largeTitleLoading,
+            largeTitleLoading = largeTitleOptions.loading,
             largeTitleBlurRadius = 0.dp,
             titleColor = MiuixTheme.colorScheme.onSurface,
             modifier = contentModifier,
@@ -84,15 +75,15 @@ internal fun MiuixGlassTopAppBar(
             navigationIconPadding = GlassTopAppBarDefaults.HorizontalPadding,
             actionIconPadding = GlassTopAppBarDefaults.HorizontalPadding,
             navigationIcon = navigationIcon,
-            largeTitleLeading = largeTitleLeading,
-            largeTitleSubtitle = largeTitleSubtitle,
-            largeTitleMaxLines = largeTitleMaxLines,
-            largeTitleStyle = largeTitleStyle,
+            largeTitleLeading = largeTitleOptions.leading,
+            largeTitleSubtitle = largeTitleOptions.subtitle,
+            largeTitleMaxLines = largeTitleOptions.maxLines,
+            largeTitleStyle = largeTitleOptions.style,
             largeTitleSuffix = largeTitleSuffix,
-            largeTitleEyebrow = largeTitleEyebrow,
-            largeTitleTrailing = largeTitleTrailing,
-            largeTitleFooter = largeTitleFooter,
-            largeTitleOnClick = largeTitleOnClick,
+            largeTitleEyebrow = largeTitleOptions.eyebrow,
+            largeTitleTrailing = largeTitleOptions.trailing,
+            largeTitleFooter = largeTitleOptions.footer,
+            largeTitleOnClick = largeTitleOptions.onClick,
             actions = actions,
         )
     }

@@ -203,8 +203,25 @@ class HeaderMotionController(initialKey: Any) {
 
 val LocalHeaderMotion = staticCompositionLocalOf<HeaderMotionController?> { null }
 val LocalHeaderEntryKey = staticCompositionLocalOf<Any?> { null }
-val LocalHeaderActionsSink =
-    staticCompositionLocalOf<((List<GlasmioHeaderAction>) -> Unit)?> { null }
+internal val LocalHeaderActionsSink = staticCompositionLocalOf<HeaderActionsSink?> { null }
+
+@Stable
+internal class HeaderActionsSink {
+    private var owner: Any? = null
+    var actions by mutableStateOf(emptyList<GlasmioHeaderAction>())
+        private set
+
+    fun publish(owner: Any, actions: List<GlasmioHeaderAction>) {
+        this.owner = owner
+        this.actions = actions
+    }
+
+    fun clear(owner: Any) {
+        if (this.owner !== owner) return
+        this.owner = null
+        actions = emptyList()
+    }
+}
 
 private data class NavHeaderSpring(val duration: Float, val bounce: Float) {
     val omega = (2.0 * PI / duration).toFloat()

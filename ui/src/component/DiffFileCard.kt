@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import android.util.LruCache
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
@@ -23,11 +24,25 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import moe.yumeyuka.yumehub.data.api.dto.PullRequestFileDto
+import moe.yumeyuka.yumehub.data.api.dto.StructuredDiffDto
 import moe.yumeyuka.yumehub.data.api.dto.StructuredDiffUnavailableReason
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.placeholders.AnimatedCardField
 import moe.yumeyuka.yumehub.ui.component.placeholders.DiffFileHeaderPlaceholder
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
+
+private const val DiffCacheBudget = 8 * 1024 * 1024
+
+private data class DiffProjectionKey(val id: String, val base: String, val head: String)
+
+private fun StructuredDiffDto.projectionKey() = DiffProjectionKey(id, baseCommitOid, headCommitOid)
+
+private data class CachedDiff(
+    val projection: DiffProjection,
+    val highlight: DiffHighlight? = null,
+) {
+    val weight = projection.cacheWeight + (highlight?.cacheWeight ?: 0)
+}
 
 /**
  * Only expanded identities are saved; neither list position nor the patch text belongs in saved
@@ -36,6 +51,40 @@ import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 @Stable
 class DiffExpansions internal constructor() {
     private val expanded = mutableStateMapOf<String, String>()
+    // Keep recently opened projections across collapse and lazy list reuse, but never save them.
+    private val diffs =
+        object : LruCache<DiffProjectionKey, CachedDiff>(DiffCacheBudget) {
+            override fun sizeOf(key: DiffProjectionKey, value: CachedDiff) = value.weight
+        }
+
+    internal fun projection(diff: StructuredDiffDto): DiffProjection {
+        val key = diff.projectionKey()
+        diffs.get(key)?.let {
+            return it.projection
+        }
+        return DiffProjection(diff.lines).also { diffs.put(key, CachedDiff(it)) }
+    }
+
+    internal fun highlight(
+        diff: StructuredDiffDto,
+        language: String?,
+        isDark: Boolean,
+    ): DiffHighlight? =
+        diffs.get(diff.projectionKey())?.highlight?.takeIf {
+            it.language == language && it.isDark == isDark
+        }
+
+    internal fun cacheHighlight(
+        diff: StructuredDiffDto,
+        projection: DiffProjection,
+        highlight: DiffHighlight,
+    ) {
+        val key = diff.projectionKey()
+        val cached = diffs.get(key) ?: return
+        val updated = cached.copy(highlight = highlight)
+        if (cached.projection === projection && updated.weight <= DiffCacheBudget)
+            diffs.put(key, updated)
+    }
 
     internal fun contains(path: String, revision: String) = expanded[path] == revision
 
@@ -153,6 +202,8 @@ fun DiffFileCard(
                         diff = patch,
                         modifier = Modifier.fillMaxWidth(),
                         language = codeLanguageForFilename(shown.filename),
+                        expansions = expansions,
+                        expanded = expanded,
                     )
                 }
                 footer()

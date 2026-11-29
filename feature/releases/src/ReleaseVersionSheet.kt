@@ -34,15 +34,15 @@ import kotlinx.coroutines.flow.StateFlow
 import moe.yumeyuka.yumehub.data.repository.GithubReleaseVersion
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
-import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
-import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.LazyGroupedRow
 import moe.yumeyuka.yumehub.ui.component.PagingSlotKeys
 import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
 import moe.yumeyuka.yumehub.ui.component.formatRelativeTime
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReleaseVersionPlaceholder
+import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.theme.WorkColors
 
 @Composable
@@ -80,9 +80,11 @@ internal fun ReleaseVersionSheet(
     val failure =
         (pages?.loadState?.refresh as? LoadState.Error)
             ?: (pages?.loadState?.append as? LoadState.Error)
-    LoadFailureToast(failure.takeIf { visible }, strings.Release.LoadFailed)
     val initialLoading =
-        pages == null || (slots?.snapshot.isNullOrEmpty() && slots?.isEmptyResult != true && pages.loadState.refresh is LoadState.Loading)
+        pages == null ||
+            (slots?.snapshot.isNullOrEmpty() &&
+                slots?.isEmptyResult != true &&
+                pages.loadState.refresh is LoadState.Loading)
     val appending = pages?.loadState?.append is LoadState.Loading
     val allocator = remember(versions, query) { PagingSlotKeys("release-versions") }
     val rowKeys =
@@ -123,7 +125,7 @@ internal fun ReleaseVersionSheet(
             val match = matches.getOrNull(index)
             // 浏览时正常预取；搜索时由「加载更多」继续翻页。
             if (visible && query.isEmpty() && match != null && match.index < (pages?.itemCount ?: 0)) pages?.get(match.index)
-            ReleaseListGroupRow(index, size) {
+            LazyGroupedRow(index, size) {
                 LoadingContent(
                     loading = match == null && (initialLoading || appending && failure == null),
                     placeholder = { ReleaseVersionPlaceholder(index > 0) },
@@ -143,7 +145,10 @@ internal fun ReleaseVersionSheet(
                                 title = strings.Markdown.Retry,
                                 showTopSeparator = matches.isNotEmpty(),
                                 showDisclosure = false,
-                                onClick = { pages?.retry() },
+                                onClick = {
+                                    if (slots?.accessDeniedError != null) pages?.refresh()
+                                    else pages?.retry()
+                                },
                             )
                         canLoadMore ->
                             GlasmioListRow(

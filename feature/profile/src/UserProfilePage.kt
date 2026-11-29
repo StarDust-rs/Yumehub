@@ -11,13 +11,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.EmptyScene
-import moe.yumeyuka.yumehub.ui.component.EmptyState
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.readingItem
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 import org.koin.androidx.compose.koinViewModel
@@ -59,10 +57,9 @@ fun UserProfilePage(
     val targetLogin = state.profile?.login ?: login
     val openExternal = rememberExternalUriHandler()
     val context = LocalContext.current
-    LaunchedEffect(state.followFailed) {
-        if (state.followFailed) {
-            Toast.makeText(context, strings.Profile.FollowFailed, Toast.LENGTH_SHORT).show()
-            viewModel.dismissFollowError()
+    LaunchedEffect(viewModel, context) {
+        viewModel.followMessages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
     AppPage(
@@ -89,15 +86,12 @@ fun UserProfilePage(
         val current = state.profile
         if (current == null && (state.failure != null || state.unavailable)) {
             item(key = "profile-error") {
-                if (state.failure?.isEmptyStateNetworkFailure() == true) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight())
-                } else {
-                    EmptyState(
-                        scene = EmptyScene.Inbox,
-                        title = strings.Profile.LoadFailed,
-                        modifier = Modifier.fillParentMaxHeight(),
-                    )
-                }
+                ReadFailureState(
+                    offline = state.failure?.isEmptyStateNetworkFailure() == true,
+                    message = strings.Profile.LoadFailed,
+                    retry = viewModel::load,
+                    modifier = Modifier.fillParentMaxHeight(),
+                )
             }
         }
         if (current != null || state.failure == null && !state.unavailable) {
@@ -123,7 +117,9 @@ fun UserProfilePage(
                     onOpenOrganizations,
                 )
             }
-            readingItem(key = "profile-readme") { ProfileReadmeContent(current) }
+            readingItem(key = "profile-readme") {
+                ProfileReadmeContent(current, state.readmeRetrying, viewModel::retryReadme)
+            }
         }
     }
 }

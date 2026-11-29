@@ -34,28 +34,28 @@ import kotlinx.coroutines.flow.emptyFlow
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
-import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.placeholders.CardEnterSpec
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
-import moe.yumeyuka.yumehub.ui.navigation.PagingRevalidationBinding
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
-import moe.yumeyuka.yumehub.ui.navigation.SkeletonEntrance
-import moe.yumeyuka.yumehub.ui.navigation.LocalCardMotionEnabled
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
+import moe.yumeyuka.yumehub.ui.navigation.LocalCardMotionEnabled
 import moe.yumeyuka.yumehub.ui.navigation.LocalPagingRevalidation
 import moe.yumeyuka.yumehub.ui.navigation.LocalRouteEntryReady
 import moe.yumeyuka.yumehub.ui.navigation.LocalSkeletonEntrance
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
+import moe.yumeyuka.yumehub.ui.navigation.PagingRevalidationBinding
+import moe.yumeyuka.yumehub.ui.navigation.SkeletonEntrance
 import moe.yumeyuka.yumehub.ui.navigation.readingItems
 
 private val LocalPagingContentKey = staticCompositionLocalOf<Any?> { null }
 private val LocalPrimaryPagingItems = staticCompositionLocalOf<LazyPagingItems<*>?> { null }
-private val LocalPagingAccessDenied = staticCompositionLocalOf { false }
+private val LocalPagingValidation =
+    staticCompositionLocalOf<RevalidationState> { RevalidationState.Idle }
 
-private fun CombinedLoadStates.accessDenied(): Boolean =
-    (refresh as? LoadState.Error)?.error?.invalidatesCachedContent() == true ||
-        (append as? LoadState.Error)?.error?.invalidatesCachedContent() == true ||
-        (prepend as? LoadState.Error)?.error?.invalidatesCachedContent() == true
+private fun CombinedLoadStates.denialError(): Throwable? =
+    listOf(refresh, append, prepend).firstNotNullOfOrNull { state ->
+        (state as? LoadState.Error)?.error?.takeIf { it.invalidatesCachedContent() }
+    }
 
 val IdlePagingRevalidation: StateFlow<RevalidationState> =
     MutableStateFlow<RevalidationState>(RevalidationState.Idle).asStateFlow()
@@ -74,7 +74,6 @@ fun <T : Any> PagingContent(
     contentKey: Any,
     revalidation: StateFlow<RevalidationState> = IdlePagingRevalidation,
     onRetryRevalidation: (() -> Unit)? = null,
-    showLoadErrors: Boolean = true,
     content: @Composable (PagingPresentation<T>) -> Unit,
 ) {
     val pageState = LocalAppPageState.current
@@ -108,14 +107,8 @@ fun <T : Any> PagingContent(
     val items = key(contentKey) { observable.collectAsLazyPagingItems() }
     val validation = revalidation.collectAsState().value
     val denied =
-        items.loadState.accessDenied() ||
+        items.loadState.denialError() != null ||
             (validation as? RevalidationState.Failed)?.error?.invalidatesCachedContent() == true
-    if (showLoadErrors) {
-        val failure =
-            (items.loadState.refresh as? LoadState.Error)
-                ?: (items.loadState.append as? LoadState.Error)
-        LoadFailureToast(failure, LocalAppStrings.current.Activity.LoadFailed)
-    }
     val loading =
         !denied && !retained && items.itemCount == 0 && items.loadState.refresh is LoadState.Loading
     SideEffect {
@@ -147,11 +140,9 @@ fun <T : Any> PagingContent(
     CompositionLocalProvider(
         LocalPagingContentKey provides contentKey,
         LocalPrimaryPagingItems provides items,
-        LocalPagingAccessDenied provides denied,
+        LocalPagingValidation provides validation,
         LocalPagingRevalidation provides
-            onRetryRevalidation?.let {
-                PagingRevalidationBinding(revalidation, it)
-            },
+            onRetryRevalidation?.let { PagingRevalidationBinding(revalidation, it) },
     ) {
         content(PagingPresentation(items, listState, loading))
     }
@@ -169,6 +160,9 @@ internal constructor(
     val snapshot: List<T?>,
     internal val keys: List<String>,
     val isEmptyResult: Boolean,
+    val accessDeniedError: Throwable?,
+    internal val revalidation: RevalidationState,
+    internal val retryRevalidation: (() -> Unit)?,
     internal val live: Boolean,
     internal val drawHistory: PagingDrawHistory,
     internal val insertedKeys: Set<String>,
@@ -213,15 +207,28 @@ fun <T : Any> rememberPagingSlots(
     val frameKey = "$keyPrefix:$contentKey"
     val allocator =
         remember(page, frameKey) { page?.pagingKeys(frameKey) ?: PagingSlotKeys(frameKey) }
-    val cacheKey =
-        if (LocalPrimaryPagingItems.current === items) "paging:$contentKey" else "slots:$frameKey"
+    val primary = LocalPrimaryPagingItems.current === items
+    val cacheKey = if (primary) "paging:$contentKey" else "slots:$frameKey"
     val previous = remember(page, cacheKey) { mutableStateOf(page?.pagingFrame<T>(cacheKey)) }
     val current = items.itemSnapshotList
-    val refresh = items.loadState.refresh
-    val denied = accessDenied || LocalPagingAccessDenied.current || items.loadState.accessDenied()
+    val loads = items.loadState
+    val refresh = loads.refresh
+    val validation = if (primary) LocalPagingValidation.current else RevalidationState.Idle
+    val retryValidation = if (primary) LocalPagingRevalidation.current?.onRetry else null
+    val denialError =
+        loads.denialError()
+            ?: (validation as? RevalidationState.Failed)?.error?.takeIf {
+                it.invalidatesCachedContent()
+            }
+    val denied = accessDenied || denialError != null
     val blocked = denied || allocator.rejectedFrame?.get() === current
-    val hasResult =
-        contentReady && (current.isNotEmpty() || !initialLoading && refresh is LoadState.NotLoading)
+    // A newly collected PagingData starts with an empty list and idle load states. Don't let
+    // that frame erase readable rows before this source has actually completed its refresh.
+    val loadedEmpty =
+        !initialLoading &&
+            refresh is LoadState.NotLoading &&
+            (loads.append.endOfPaginationReached || loads.prepend.endOfPaginationReached)
+    val hasResult = contentReady && (current.isNotEmpty() || loadedEmpty)
     val snapshot =
         when {
             blocked -> emptyList()
@@ -263,7 +270,11 @@ fun <T : Any> rememberPagingSlots(
             )
         }
     val emptyResult =
-        !blocked && !showSkeleton && snapshot.isEmpty() && (hasResult || previous.value != null)
+        !blocked &&
+            !showSkeleton &&
+            snapshot.isEmpty() &&
+            refresh !is LoadState.Error &&
+            (hasResult || previous.value != null)
     val history = remember(frameKey, items) { PagingDrawHistory() }
     val keySet = remember(keys) { keys.toSet() }
     val inserted =
@@ -272,12 +283,27 @@ fun <T : Any> rememberPagingSlots(
         }
     SideEffect { history.lastKeys = keySet }
     val live = !blocked && hasResult
-    return remember(items, snapshot, keys, emptyResult, live, history, inserted, allocator) {
+    return remember(
+        items,
+        snapshot,
+        keys,
+        emptyResult,
+        denialError,
+        validation,
+        retryValidation,
+        live,
+        history,
+        inserted,
+        allocator,
+    ) {
         PagingSlots(
             items,
             snapshot,
             keys,
             emptyResult,
+            denialError,
+            validation,
+            retryValidation,
             live,
             history,
             inserted,
@@ -359,7 +385,7 @@ fun <T : Any> LazyListScope.pagingItemsIndexed(
         // 只有真正缺数据的骨架槽等页面入场。已有数据的行随页面滑入并立即可点，不因入场
         // 结束而延迟组合，也不再用骨架层吞掉这段时间的点击。
         CompositionLocalProvider(
-            LocalSkeletonEntrance provides if (item == null) slots.entrance else null
+            LocalSkeletonEntrance provides if (item == null) slots.entrance else null,
         ) {
             Box(motion.then(receipt).then(semantics)) {
                 itemContent(item, index, slots.keys.size)

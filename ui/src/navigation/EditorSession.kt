@@ -42,7 +42,9 @@ class EditorSession(
     val headerContent: (@Composable () -> Unit)? = null,
     val submitLabel: String? = null,
     val submissionSheet: (@Composable (EditorSession) -> Unit)? = null,
-    private val onOpenMarkdownLink: ((String) -> Boolean)? = null,
+    private val onOpenMarkdownLink:
+        ((url: String, openEditor: (EditorSession) -> Unit) -> Boolean)? =
+        null,
     private val onDismiss: () -> Unit = {},
 ) {
     private var disposed = false
@@ -115,7 +117,7 @@ class EditorSession(
     }
 
     fun changeSource(value: String) {
-        if (disposed || !editable || submitting || closeRequested) return
+        if (disposed || !editable || submitting || closeRequested || value == source) return
         source = value
         markdownState.syncExternal(value)
         onSourceChange(value)
@@ -177,8 +179,8 @@ class EditorSession(
         fileReadStatus = EditorFileReadStatus.Loading
     }
 
-    fun openMarkdownLink(url: String): Boolean =
-        !disposed && !closeRequested && onOpenMarkdownLink?.invoke(url) == true
+    fun openMarkdownLink(url: String, openEditor: (EditorSession) -> Unit): Boolean =
+        !disposed && !closeRequested && onOpenMarkdownLink?.invoke(url, openEditor) == true
 
     fun complete() {
         closeRequested = true

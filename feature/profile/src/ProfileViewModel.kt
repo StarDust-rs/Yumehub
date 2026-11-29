@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import moe.yumeyuka.yumehub.data.api.dto.ProfileDto
@@ -20,8 +22,10 @@ import moe.yumeyuka.yumehub.data.cache.MutationCoordinator
 import moe.yumeyuka.yumehub.data.cache.MutationKey
 import moe.yumeyuka.yumehub.data.cache.MutationKind
 import moe.yumeyuka.yumehub.data.cache.NullableValue
+import moe.yumeyuka.yumehub.data.cache.WriteOutcome
 import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.repository.ProfileRepository
+import moe.yumeyuka.yumehub.locale.CurrentAppStrings
 
 internal sealed interface ProfileUiState {
     data object Loading : ProfileUiState
@@ -71,6 +75,8 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
     private var latestCached: CachedDataState<ProfileDto> = resource.state.value
     private val mutableUiState = MutableStateFlow(latestCached.toUiState())
     private val mutableStatusEditor = MutableStateFlow<StatusEditorState?>(null)
+    private val mutableStatusMessages = Channel<String>(Channel.BUFFERED)
+    private val mutableReadmeRetrying = MutableStateFlow(false)
     private var cachedOrganizations: List<ProfileOrganizationDto> = emptyList()
     private var organizationsJob: Job? = null
     private var readmeJob: Job? = null
@@ -84,6 +90,8 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
 
     val uiState: StateFlow<ProfileUiState> = mutableUiState.asStateFlow()
     val statusEditor: StateFlow<StatusEditorState?> = mutableStatusEditor.asStateFlow()
+    val readmeRetrying = mutableReadmeRetrying.asStateFlow()
+    val statusMessages = mutableStatusMessages.receiveAsFlow()
 
     init {
         viewModelScope.launch {
@@ -103,19 +111,9 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
                 }
             if (repository.account != account) return@launch
             coordinator = loaded
-            loaded.observe(statusKey).collect { write ->
+            loaded.observe(statusKey).collect {
                 if (repository.account != account) return@collect
                 mutableUiState.value = latestCached.toUiState()
-                mutableStatusEditor.update { editor ->
-                    when (write.phase) {
-                        WritePhase.PENDING ->
-                            editor?.copy(preparing = false, submitting = true, failed = false)
-                        WritePhase.IDLE -> if (editor?.submitting == true) null else editor
-                        WritePhase.REJECTED,
-                        WritePhase.UNCERTAIN ->
-                            editor?.copy(preparing = false, submitting = false, failed = true)
-                    }
-                }
             }
         }
     }
@@ -126,35 +124,41 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
         val coord = coordinator
         val stamp = coord?.beginRead(statusKey)
         resource.refresh(force = true) {
-            repository.loadUserForAccount(account, account).also { loaded ->
-                if (coord != null && stamp != null) {
-                    coord.publishConfirmed(statusKey, stamp, NullableValue(loaded.status))
-                }
+            val loaded = repository.loadUserForAccount(account, account)
+            if (coord != null && stamp != null) {
+                coord.publishConfirmed(statusKey, stamp, NullableValue(loaded.status))
             }
+            loaded.keepReadmeFrom(resource.cached)
         }
     }
 
     fun retryReadme() {
         val profile = resource.cached ?: return
-        if (profile.readmeResolved || resource.state.value.loading || readmeJob?.isActive == true)
+        if (
+            profile.readmeResolved ||
+                resource.state.value.loading ||
+                readmeJob?.isCompleted == false
+        )
             return
         readmeJob = viewModelScope.launch {
-            val result =
-                try {
-                    repository.loadProfileReadme(account, profile)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    return@launch
+            mutableReadmeRetrying.value = true
+            try {
+                val result = repository.loadProfileReadme(account, profile)
+                val current = resource.cached ?: return@launch
+                if (
+                    repository.account == account &&
+                        !current.readmeResolved &&
+                        result.readmeResolved &&
+                        !resource.state.value.loading
+                ) {
+                    resource.update(current.withReadme(result))
                 }
-            val current = resource.cached ?: return@launch
-            if (
-                repository.account == account &&
-                    !current.readmeResolved &&
-                    result.readmeResolved &&
-                    !resource.state.value.loading
-            ) {
-                resource.update(current.withReadme(result))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the profile and leave the README retry available.
+            } finally {
+                mutableReadmeRetrying.value = false
             }
         }
     }
@@ -297,25 +301,20 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        mutableStatusEditor.update {
-                            it?.copy(preparing = false, submitting = false, failed = true)
-                        }
+                        if (repository.account == account) finishStatusFailure()
                         return@launch
                     }
+            if (repository.account != account) return@launch
             if (coord.current(statusKey).phase == WritePhase.UNCERTAIN) {
-                coord.reconcile(statusKey) {
-                    NullableValue(repository.loadUserForAccount(account, account).status)
-                }
-                mutableStatusEditor.update {
-                    it?.copy(preparing = false, submitting = false, failed = true)
-                }
+                reconcileStatus(coord)
+                finishStatusFailure(uncertain = true)
                 return@launch
             }
             val currentConfirmed =
                 (uiState.value as? ProfileUiState.Content)?.profile?.status
                     ?: latestCached.data?.status
-            val accepted =
-                coord.submit(
+            val outcome =
+                coord.submitForOutcome(
                     statusKey,
                     confirmed = NullableValue(currentConfirmed),
                     desired = NullableValue(desiredStatus),
@@ -336,20 +335,43 @@ internal class ProfileViewModel(private val repository: ProfileRepository) : Vie
                         NullableValue(repository.loadUserForAccount(account, account).status)
                     },
                 )
-            if (accepted) {
-                mutableStatusEditor.update {
-                    it?.copy(visible = false, preparing = false, submitting = true, failed = false)
-                }
-            } else {
-                if (coord.current(statusKey).phase == WritePhase.UNCERTAIN) {
-                    coord.reconcile(statusKey) {
-                        NullableValue(repository.loadUserForAccount(account, account).status)
+            mutableStatusEditor.update {
+                it?.copy(visible = false, preparing = false, submitting = true, failed = false)
+            }
+            val settled = outcome.await()
+            if (repository.account != account) return@launch
+            when (settled) {
+                WriteOutcome.Confirmed -> mutableStatusEditor.value = null
+                is WriteOutcome.Rejected -> finishStatusFailure()
+                WriteOutcome.Uncertain -> finishStatusFailure(uncertain = true)
+                WriteOutcome.NotSent -> {
+                    if (coord.current(statusKey).phase == WritePhase.UNCERTAIN) {
+                        reconcileStatus(coord)
+                        finishStatusFailure(uncertain = true)
+                    } else {
+                        mutableStatusEditor.update { it?.copy(submitting = false) }
                     }
                 }
-                mutableStatusEditor.update {
-                    it?.copy(preparing = false, submitting = false, failed = true)
-                }
             }
+        }
+    }
+
+    private fun reconcileStatus(coord: MutationCoordinator) {
+        coord.reconcile(statusKey) {
+            NullableValue(repository.loadUserForAccount(account, account).status)
+        }
+    }
+
+    private fun finishStatusFailure(uncertain: Boolean = false) {
+        val editor = mutableStatusEditor.value ?: return
+        mutableStatusEditor.value =
+            editor.copy(preparing = false, submitting = false, failed = !uncertain)
+        if (!editor.visible) {
+            val strings = CurrentAppStrings.current
+            mutableStatusMessages.trySend(
+                if (uncertain) strings.Common.MutationUncertain
+                else strings.Profile.StatusSaveFailed,
+            )
         }
     }
 

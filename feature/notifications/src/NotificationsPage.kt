@@ -26,6 +26,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
+import io.github.yumeyucca.lucide.ListChecks
 import io.github.yumeyucca.lucide.ListFilter
 import io.github.yumeyucca.lucide.Lucide
 import io.github.yumeyucca.lucide.Search
@@ -38,10 +39,9 @@ import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
-import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -55,6 +55,7 @@ fun NotificationsPage(
             number: Int,
             onEntered: () -> Unit,
         ) -> Unit,
+    onOpenWeb: (String) -> Boolean,
 ) {
     val strings = LocalAppStrings.current.Notifications
     val common = LocalAppStrings.current.Common
@@ -66,7 +67,6 @@ fun NotificationsPage(
         pollWhileVisible = true,
         onRefresh = viewModel::revalidate,
     )
-    val openLink = rememberPageLinkHandler()
     val host = requireNotNull(LocalAppPageHost.current)
     val bottomPadding = host.bottomPadding
     val focus = LocalFocusManager.current
@@ -89,7 +89,6 @@ fun NotificationsPage(
     var completionThreads by remember(viewModel) { mutableStateOf(emptySet<String>()) }
     var acknowledgeUncertainConfirm by remember(viewModel) { mutableStateOf(false) }
     var threadActions by remember(viewModel) { mutableStateOf<NotificationDto?>(null) }
-    var pendingOpened by remember(viewModel) { mutableStateOf<NotificationDto?>(null) }
     val completeSelection = { completionThreads = state.selectedThreadIds.toSet() }
     val query = searchInput.text.trim()
     val source = "${state.filter}:${state.repository}:${state.reasonFilter}:$query"
@@ -110,6 +109,14 @@ fun NotificationsPage(
                         repositoryName?.contains(query, ignoreCase = true) == true
                 }
         }
+    val canSelect =
+        !state.filter.done &&
+            !state.isSelecting &&
+            !state.isProcessing &&
+            notifications.any {
+                val id = it.threadId
+                id != null && id !in state.pendingThreadIds && id !in state.uncertainThreadIds
+            }
     val initialLoading = !state.hasCachedContent && state.isRefreshing && state.loadError == null
     val rowKeys =
         remember(allocator, notifications, initialLoading, state.isLoadingMore) {
@@ -161,6 +168,12 @@ fun NotificationsPage(
                         toolbarIcon(Lucide.ListFilter, strings.FilterTitle) {
                             hideKeyboard()
                             filtersVisible = true
+                        }
+                    else null,
+                    if (canSelect)
+                        toolbarIcon(Lucide.ListChecks, strings.Select) {
+                            hideKeyboard()
+                            viewModel.startSelection()
                         }
                     else null,
                     if (selectionMenu) {
@@ -217,8 +230,8 @@ fun NotificationsPage(
             hasActiveSearch = query.isNotEmpty(),
             onLoadMore = viewModel::loadMore,
             onLoadPrevious = viewModel::loadPrevious,
-            onOpenTarget = { target ->
-                val opened = pendingOpened ?: return@NotificationsScreen
+            onOpenNotification = { notification, target ->
+                if (!host.navigationEnabled) return@NotificationsScreen
                 when (target) {
                     is NotificationTarget.Issue ->
                         onOpenWork(
@@ -227,8 +240,7 @@ fun NotificationsPage(
                             CollaborationKind.Issue,
                             target.number,
                         ) {
-                            viewModel.markOpened(opened)
-                            pendingOpened = null
+                            viewModel.markOpened(notification)
                         }
                     is NotificationTarget.PullRequest ->
                         onOpenWork(
@@ -237,21 +249,16 @@ fun NotificationsPage(
                             CollaborationKind.PullRequest,
                             target.number,
                         ) {
-                            viewModel.markOpened(opened)
-                            pendingOpened = null
+                            viewModel.markOpened(notification)
                         }
                     is NotificationTarget.Web -> {
-                        openLink(target.url)
-                        viewModel.markOpened(opened)
-                        pendingOpened = null
+                        if (onOpenWeb(target.url)) viewModel.markOpened(notification)
                     }
                 }
             },
-            onOpenNotification = { notification ->
-                if (host.navigationEnabled) pendingOpened = notification
-            },
             onThreadActions = { threadActions = it },
             onRetryAction = viewModel::retryAction,
+            onRetryInitialLoad = viewModel::revalidate,
             onRetryWindow = viewModel::retryWindow,
             retryLabel = common.Retry,
             onToggleSelection = viewModel::toggleSelection,

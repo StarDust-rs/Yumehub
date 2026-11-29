@@ -9,13 +9,22 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 
 @Composable
 fun rememberExternalUriHandler(): (String) -> Unit {
+    val open = rememberExternalUriOpener()
+    return remember(open) { { url -> open(url) } }
+}
+
+/** Returns whether the external activity was launched, reporting a failed launch once. */
+@Composable
+fun rememberExternalUriOpener(): (String) -> Boolean {
     val context = LocalContext.current
     val failureMessage = LocalAppStrings.current.Common.ExternalLinkOpenFailed
     return remember(context, failureMessage) {
         { url ->
-            if (!openExternalUri(context, url)) {
+            val opened = openExternalUri(context, url)
+            if (!opened) {
                 Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
             }
+            opened
         }
     }
 }

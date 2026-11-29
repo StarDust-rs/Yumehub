@@ -3,18 +3,15 @@ package moe.yumeyuka.yumehub.feature.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
-import androidx.paging.cachedIn
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import moe.yumeyuka.yumehub.core.model.ExploreCategory
 import moe.yumeyuka.yumehub.core.model.WorkTarget
@@ -57,7 +54,6 @@ internal class ExploreViewModel(
     private var session: AuthSession? = null
     private var category = ExploreCategory.Repositories
     private var searchJob: Job? = null
-    private var adapterJob: Job? = null
     private var presented: Triple<AuthSession, String, ExploreCategory>? = null
     private val mutableSearch = MutableStateFlow(emptySearch())
     val searchState = mutableSearch.asStateFlow()
@@ -96,7 +92,6 @@ internal class ExploreViewModel(
         val session = session
         val selected = category
         if (session == null || query.isEmpty()) {
-            adapterJob?.cancel()
             presented = null
             mutableSearch.value = emptySearch()
         } else if (presented == Triple(session, query, selected)) {
@@ -104,7 +99,6 @@ internal class ExploreViewModel(
         } else if (debounceMillis == 0L) {
             present(session, query, selected)
         } else {
-            adapterJob?.cancel()
             presented = null
             mutableSearch.value = ExploreSearch(
                 selected, emptyFlow(), MutableStateFlow(null), query = query, session = session,
@@ -128,17 +122,12 @@ internal class ExploreViewModel(
         val account = session.login
         val key = Triple(session, query, category)
         if (presented == key) return
-        adapterJob?.cancel()
-        val job = SupervisorJob(viewModelScope.coroutineContext[Job])
-        adapterJob = job
         val search = repository.search(account, query, category)
         mutableSearch.value =
             search.copy(
                 query = query,
                 session = session,
                 revalidation = repository.revalidation(account, query, category),
-                items =
-                    search.items.cachedIn(CoroutineScope(viewModelScope.coroutineContext + job)),
             )
         presented = key
     }

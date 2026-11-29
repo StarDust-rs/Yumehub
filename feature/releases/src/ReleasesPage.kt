@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -29,17 +28,18 @@ import moe.yumeyuka.yumehub.data.repository.GithubReleaseDetail
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.EmptyScene
-import moe.yumeyuka.yumehub.ui.component.UserAvatar
-import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.ReactionBar
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.ReadingFooter
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
+import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.formatActivityTime
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.placeholders.MarkdownPlaceholder
@@ -121,12 +121,6 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
         LocalAppPageState.current?.listState(
             "release:${version?.id ?: state.selectedVersion?.id ?: route.tag.orEmpty()}",
         )
-    LoadFailureToast(state.failure, strings.Release.LoadFailed)
-    LoadFailureToast(
-        (assets?.loadState?.refresh as? LoadState.Error)
-            ?: (assets?.loadState?.append as? LoadState.Error),
-        strings.Release.AssetsLoadFailed,
-    )
     AppPage(
         title = title,
         smallTitle = strings.Repository.Releases,
@@ -157,16 +151,17 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
             )
         },
     ) {
-        if (state.result == null && state.failure != null)
+        if (state.failure != null)
             item(key = "release-detail-error") {
-                if (state.failure?.isEmptyStateNetworkFailure() == true) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight())
-                } else {
-                    EmptyState(
-                        scene = EmptyScene.Inbox,
-                        title = strings.Release.LoadFailed,
+                if (detail == null) {
+                    ReadFailureState(
+                        offline = state.failure?.isEmptyStateNetworkFailure() == true,
+                        message = strings.Release.LoadFailed,
+                        retry = viewModel::retry,
                         modifier = Modifier.fillParentMaxHeight(),
                     )
+                } else {
+                    ReadFailureRow(strings.Release.LoadFailed, viewModel::retry)
                 }
             }
         if (detail == null && state.result != null && state.failure == null)
@@ -226,6 +221,8 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
                 detail,
                 assets,
                 assetSlots,
+                revalidation = assetsRevalidation,
+                onRetryRevalidation = { viewModel.retryAssetsRevalidation(detail.version.id) },
                 onDownload = download@{ name, url, size, digest, sourceArchive ->
                         if (!host.navigationEnabled) return@download
                         val safeUrl = githubWebUri(url)?.toASCIIString()
@@ -255,7 +252,6 @@ fun ReleasesPage(route: ReleasesRoute, account: String) {
                         githubWebUri(url)?.toASCIIString()?.let(openExternal)
                     }
                 },
-                onRetry = { if (host.navigationEnabled) assets.retry() },
             )
         }
     }

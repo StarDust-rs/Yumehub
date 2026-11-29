@@ -9,28 +9,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.repository.WorkDetailReviewChangedException
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.DiffFileCard
-import moe.yumeyuka.yumehub.ui.component.EmptyScene
-import moe.yumeyuka.yumehub.ui.component.EmptyState
-import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
-import moe.yumeyuka.yumehub.ui.component.PagingContent
 import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
+import moe.yumeyuka.yumehub.ui.component.PagingContent
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.collaborationPagingStatus
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.pagingItems
 import moe.yumeyuka.yumehub.ui.component.rememberDiffExpansions
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.parameter.parametersOf
@@ -83,17 +79,23 @@ fun PullRequestDiffPage(route: PullRequestDiffRoute, account: String) {
             ) {
                 it.filename
             }
-        val refreshError = (pages.loadState.refresh as? LoadState.Error)?.error
-        val appendError = (pages.loadState.append as? LoadState.Error)?.error
-        val revisionChanged =
-            refreshError is WorkDetailReviewChangedException ||
-                appendError is WorkDetailReviewChangedException
-        val pageError = refreshError ?: appendError
-        val currentPage = host.isCurrent
-        LaunchedEffect(viewModel, head, revisionChanged, currentPage) {
-            if (currentPage && revisionChanged) viewModel.recoverRevision(head)
+        val loads = pages.loadState
+        val pageError =
+            slots.accessDeniedError
+                ?: (loads.refresh as? LoadState.Error)?.error
+                ?: (loads.append as? LoadState.Error)?.error
+                ?: (loads.prepend as? LoadState.Error)?.error
+        val revisionChanged = pageError is WorkDetailReviewChangedException
+        val restart: () -> Unit = {
+            viewModel.refresh()
+            pages.refresh()
         }
-        LoadFailureToast(state.error, strings.WorkDetail.LoadFailed)
+        val currentPage = host.isCurrent
+        LaunchedEffect(viewModel, pages, head, revisionChanged, currentPage) {
+            if (currentPage && revisionChanged && viewModel.recoverRevision(head)) {
+                pages.refresh()
+            }
+        }
         AppPage(
             title = strings.WorkDetail.Files,
             smallTitle = strings.WorkDetail.Files,
@@ -106,52 +108,25 @@ fun PullRequestDiffPage(route: PullRequestDiffRoute, account: String) {
                     DiffFileCard(file, expansions, Modifier.fillMaxWidth())
                 }
             }
-            if (head != null && state.error == null && pageError == null) {
+            if (!state.loading && (state.error != null || missingHead)) {
+                item(key = "pr-diff-detail-error") {
+                    if (head == null) {
+                        ReadFailureState(
+                            offline = state.error?.isEmptyStateNetworkFailure() == true,
+                            message = strings.WorkDetail.LoadFailed,
+                            retry = viewModel::refresh,
+                            modifier = Modifier.fillParentMaxHeight(),
+                        )
+                    } else ReadFailureRow(strings.WorkDetail.LoadFailed, viewModel::refresh)
+                }
+            }
+            if (head != null) {
                 collaborationPagingStatus(
                     slots,
                     strings.WorkDetail.Files,
                     emptyMessage = strings.Profile.CollectionEmpty(strings.WorkDetail.Files),
+                    onRetryPaging = restart.takeIf { revisionChanged },
                 )
-            }
-            val uncachedFailure =
-                !state.loading &&
-                    ((head == null && state.data == null && (missingHead || state.error != null)) ||
-                        (head != null &&
-                            !slots.isEmptyResult &&
-                            slots.snapshot.isEmpty() &&
-                            (state.error != null || refreshError != null)))
-            if (uncachedFailure) {
-                item(key = "pr-diff-retry") {
-                    val offline =
-                        if (head == null) {
-                            state.data == null && state.error?.isEmptyStateNetworkFailure() == true
-                        } else {
-                            refreshError?.isEmptyStateNetworkFailure() == true
-                        }
-                    if (offline) {
-                        OfflineEmptyState(Modifier.fillParentMaxHeight())
-                    } else {
-                        EmptyState(
-                            scene = EmptyScene.Inbox,
-                            title = strings.WorkDetail.LoadFailed,
-                            modifier = Modifier.fillParentMaxHeight(),
-                        )
-                    }
-                }
-            } else if (!state.loading && appendError != null && slots.snapshot.isNotEmpty()) {
-                item(key = "pr-diff-retry") {
-                    GlasmioGroupedList {
-                        GlasmioListRow(
-                            title = strings.WorkDetail.LoadFailed,
-                            detail = strings.Common.Retry,
-                            enabled = host.navigationEnabled,
-                            onClick = {
-                                if (revisionChanged) viewModel.refresh()
-                                pages.retry()
-                            },
-                        )
-                    }
-                }
             }
         }
     }

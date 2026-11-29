@@ -3,6 +3,7 @@ package moe.yumeyuka.yumehub.feature.repository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.data.cache.MutationCoordinator
 import moe.yumeyuka.yumehub.data.cache.MutationKey
 import moe.yumeyuka.yumehub.data.cache.MutationKind
+import moe.yumeyuka.yumehub.data.cache.WriteOutcome
 import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.cache.relationshipCacheTag
 import moe.yumeyuka.yumehub.data.cache.repositoryCacheTag
@@ -133,13 +135,6 @@ internal class RepositoryOverviewViewModel(
                             overview = projectOverview(confirmedOverview),
                             starPhase = write.phase,
                         )
-                    if (write.phase == WritePhase.REJECTED) {
-                        mutableEvents.trySend(
-                            RepositoryOverviewEvent.Failed(
-                                write.message ?: CurrentAppStrings.current.Repository.OperationFailed,
-                            ),
-                        )
-                    }
                 }
             }
             launch {
@@ -154,13 +149,6 @@ internal class RepositoryOverviewViewModel(
                             pinned = projectedPinned,
                             pinPhase = write.phase,
                         )
-                    if (write.phase == WritePhase.REJECTED) {
-                        mutableEvents.trySend(
-                            RepositoryOverviewEvent.Failed(
-                                write.message ?: CurrentAppStrings.current.Repository.OperationFailed,
-                            ),
-                        )
-                    }
                 }
             }
             launch {
@@ -177,13 +165,6 @@ internal class RepositoryOverviewViewModel(
                                 selection.takeIf { write.phase == WritePhase.PENDING },
                             subscriptionPhase = write.phase,
                         )
-                    if (write.phase == WritePhase.REJECTED) {
-                        mutableEvents.trySend(
-                            RepositoryOverviewEvent.Failed(
-                                write.message ?: CurrentAppStrings.current.Repository.OperationFailed,
-                            ),
-                        )
-                    }
                 }
             }
             launch {
@@ -194,13 +175,6 @@ internal class RepositoryOverviewViewModel(
                             descriptionPhase = write.phase,
                             descriptionOverride = write.visible,
                         )
-                    if (write.phase == WritePhase.REJECTED) {
-                        mutableEvents.trySend(
-                            RepositoryOverviewEvent.Failed(
-                                write.message ?: CurrentAppStrings.current.Repository.OperationFailed,
-                            ),
-                        )
-                    }
                 }
             }
         }
@@ -227,6 +201,29 @@ internal class RepositoryOverviewViewModel(
             subscription = subPayload?.value ?: base.subscription,
             subscriptionTypes = subPayload?.types?.toSet() ?: base.subscriptionTypes,
         )
+    }
+
+    private fun <T : Any> reportOutcome(key: MutationKey<T>, outcome: Deferred<WriteOutcome>) {
+        viewModelScope.launch {
+            val settled = outcome.await()
+            if (!active()) return@launch
+            val message =
+                when (settled) {
+                    is WriteOutcome.Rejected -> settled.message
+                    WriteOutcome.Confirmed -> null
+                    WriteOutcome.Uncertain,
+                    WriteOutcome.NotSent -> {
+                        // Star already shows its uncertain state and reconcile action inline.
+                        val uncertain =
+                            settled == WriteOutcome.Uncertain ||
+                                coordinator?.current(key)?.phase == WritePhase.UNCERTAIN
+                        if (uncertain && key != starKey)
+                            CurrentAppStrings.current.Common.MutationUncertain
+                        else null
+                    }
+                }
+            if (message != null) mutableEvents.trySend(RepositoryOverviewEvent.Failed(message))
+        }
     }
 
     private fun active() =
@@ -378,8 +375,8 @@ internal class RepositoryOverviewViewModel(
         }
         val desired = !(write.visible ?: state.starred)
         source.trackStar(account, owner, name)
-        val accepted =
-            coord.submit(
+        val outcome =
+            coord.submitForOutcome(
                 starKey,
                 confirmed = confirmedOverview?.starred ?: state.starred,
                 desired = desired,
@@ -392,14 +389,11 @@ internal class RepositoryOverviewViewModel(
                 send = { value -> source.setStarred(account, owner, name, value).starred },
                 readBack = { source.load(account, owner, name).starred },
             )
-        if (!accepted && active()) {
-            mutableEvents.trySend(
-                RepositoryOverviewEvent.Failed(CurrentAppStrings.current.Common.MutationUncertain),
-            )
-        }
+        reportOutcome(starKey, outcome)
     }
 
     fun pin(repository: RepositoryDto, selected: Boolean) {
+        if (!active()) return
         val state = confirmedOverview ?: mutableState.value.overview ?: return
         val coord = coordinator ?: return
         val currentIds = coord.current(pinsKey).visible
@@ -420,22 +414,16 @@ internal class RepositoryOverviewViewModel(
                 )
                 return
             }
-        viewModelScope.launch {
-            val accepted =
-                coord.submit(
-                    pinsKey,
-                    confirmed = currentIds,
-                    desired = nextIds,
-                    tags = setOf(CacheTag(DataDomain.Repositories, null)),
-                    send = { source.setPinned(account, repository, state.id, selected) },
-                    readBack = { source.dashboardFavoriteIds(account) },
-                )
-            if (!accepted && active()) {
-                mutableEvents.trySend(
-                    RepositoryOverviewEvent.Failed(CurrentAppStrings.current.Common.MutationUncertain),
-                )
-            }
-        }
+        val outcome =
+            coord.submitForOutcome(
+                pinsKey,
+                confirmed = currentIds,
+                desired = nextIds,
+                tags = setOf(CacheTag(DataDomain.Repositories, null)),
+                send = { source.setPinned(account, repository, state.id, selected) },
+                readBack = { source.dashboardFavoriteIds(account) },
+            )
+        reportOutcome(pinsKey, outcome)
     }
 
     private fun saveSubscription(selection: RepositorySubscriptionSelection) {
@@ -449,10 +437,9 @@ internal class RepositoryOverviewViewModel(
                 RepoSubscriptionPayload(it, current.subscriptionTypes.sorted())
             }
         val desiredPayload = RepoSubscriptionPayload(selection.value, selection.types.sorted())
-        mutableState.value =
-            mutableState.value.copy(management = null, pendingSubscription = selection)
-        val accepted =
-            coord.submit(
+        mutableState.value = mutableState.value.copy(management = null)
+        val outcome =
+            coord.submitForOutcome(
                 subscriptionKey,
                 confirmed = confirmedPayload,
                 desired = desiredPayload,
@@ -484,11 +471,7 @@ internal class RepositoryOverviewViewModel(
                     )
                 },
             )
-        if (!accepted && active()) {
-            mutableEvents.trySend(
-                RepositoryOverviewEvent.Failed(CurrentAppStrings.current.Common.MutationUncertain),
-            )
-        }
+        reportOutcome(subscriptionKey, outcome)
     }
 
     fun save() {
@@ -499,8 +482,8 @@ internal class RepositoryOverviewViewModel(
                 val coord = coordinator ?: return
                 val nextDescription = editor.description.trim()
                 mutableState.value = mutableState.value.copy(management = null)
-                val accepted =
-                    coord.submit(
+                val outcome =
+                    coord.submitForOutcome(
                         descriptionKey,
                         confirmed = editor.originalDescription,
                         desired = nextDescription,
@@ -516,11 +499,7 @@ internal class RepositoryOverviewViewModel(
                         },
                         readBack = { source.readDescription(account, owner, name) },
                     )
-                if (!accepted && active()) {
-                    mutableEvents.trySend(
-                        RepositoryOverviewEvent.Failed(CurrentAppStrings.current.Common.MutationUncertain),
-                    )
-                }
+                reportOutcome(descriptionKey, outcome)
             }
             RepositorySheet.Notifications -> {
                 val selection = editor.subscription

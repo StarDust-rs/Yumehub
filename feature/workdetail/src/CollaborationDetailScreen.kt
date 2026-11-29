@@ -23,20 +23,20 @@ import moe.yumeyuka.yumehub.ui.component.DiffExpansions
 import moe.yumeyuka.yumehub.ui.component.DiffFileCard
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.MarkdownBody
 import moe.yumeyuka.yumehub.ui.component.MutationRecoveryRow
 import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
-import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.PagingSlots
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
-import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.SectionHeader
 import moe.yumeyuka.yumehub.ui.component.ThreadContentPlaceholder
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.pagingItems
-import moe.yumeyuka.yumehub.ui.component.threadGroupedItems
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.MarkdownPlaceholder
 import moe.yumeyuka.yumehub.ui.component.placeholders.OrganizationRowPlaceholder
+import moe.yumeyuka.yumehub.ui.component.threadGroupedItems
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.readingItem
 
@@ -133,7 +133,7 @@ internal fun LazyListScope.CollaborationDetailScreen(
                 state = timeline,
                 groups = activityGroups,
                 key = { it.first().key },
-                load = viewModel.timeline::load,
+                load = { viewModel.timeline.load(it) },
                 placeholder = { WorkTimelinePlaceholder() },
             ) { group ->
                 val host = requireNotNull(LocalAppPageHost.current)

@@ -7,9 +7,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -18,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
@@ -134,58 +137,45 @@ fun AppPage(
     val leadingGroup =
         if (back && headerMotion != null && headerEntryKey != null) {
             val backEnabled = !locked && host.backButtonEnabled
-            listOf(
-                GlasmioHeaderGroup(
-                    key = "navigation",
-                    actions =
-                        listOf(
-                            toolbarIcon(
-                                icon = Lucide.ChevronLeft,
-                                label = backLabel,
-                                enabled = backEnabled,
-                                key = "navigation.back",
-                            ) {
-                                if (!latestLocked.value && latestHost.value.backEnabled) {
-                                    latestOnBack.value?.invoke() ?: latestHost.value.onBack()
-                                }
-                            },
-                        ),
-                ),
-            )
-        } else emptyList()
-
-    var collectedActions: List<GlasmioHeaderAction>? = null
-    if (headerMotion != null && headerEntryKey != null && headerActions == null) {
-        val sink: (List<GlasmioHeaderAction>) -> Unit = { collected ->
-            collectedActions = collected
-        }
-        androidx.compose.runtime.CompositionLocalProvider(
-            LocalHeaderActionsSink provides sink,
-        ) {
-            Box(Modifier.size(0.dp)) {
-                actions()
+            remember(backLabel, backEnabled) {
+                listOf(
+                    GlasmioHeaderGroup(
+                        key = "navigation",
+                        actions =
+                            listOf(
+                                toolbarIcon(
+                                    icon = Lucide.ChevronLeft,
+                                    label = backLabel,
+                                    enabled = backEnabled,
+                                    key = "navigation.back",
+                                ) {
+                                    if (!latestLocked.value && latestHost.value.backEnabled) {
+                                        latestOnBack.value?.invoke() ?: latestHost.value.onBack()
+                                    }
+                                },
+                            ),
+                    ),
+                )
             }
-        }
-    }
-
-    val resolvedTrailingActions = headerActions ?: collectedActions.orEmpty()
-    val trailingGroups =
-        if (
-            headerMotion != null && headerEntryKey != null && resolvedTrailingActions.isNotEmpty()
-        ) {
-            listOf(GlasmioHeaderGroup(key = "primary", actions = resolvedTrailingActions))
         } else emptyList()
 
     if (headerMotion != null && headerEntryKey != null) {
-        val pageColors = GlasmioTheme.colors
-        val spec =
-            NavigationHeaderSpec(
-                leading = leadingGroup,
-                trailing = trailingGroups,
-                backdrop = sharedBackdrop,
-                colors = pageColors,
-            )
-        SideEffect { headerMotion.updateSpec(headerEntryKey, spec) }
+        val actionsSink =
+            if (headerActions == null) {
+                val sink = remember(headerMotion, headerEntryKey) { HeaderActionsSink() }
+                CompositionLocalProvider(LocalHeaderActionsSink provides sink) {
+                    Box(Modifier.size(0.dp)) { actions() }
+                }
+                sink
+            } else null
+        PublishPageHeader(
+            headerMotion,
+            headerEntryKey,
+            leadingGroup,
+            headerActions,
+            actionsSink,
+            sharedBackdrop,
+        )
     }
 
     val navigation: @Composable () -> Unit = {
@@ -201,9 +191,7 @@ fun AppPage(
         }
     }
     val provideBackdrop = sharedBackdrop ?: LocalPageBackdrop.current
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalPageBackdrop provides provideBackdrop,
-    ) {
+    CompositionLocalProvider(LocalPageBackdrop provides provideBackdrop) {
         if (editorContent != null) {
             EditorViewport(
                 title = title,
@@ -223,17 +211,20 @@ fun AppPage(
             AppListPage(
                 title = title,
                 showTitle = showTitle,
-                titleLoading = titleLoading,
                 smallTitle = smallTitle,
-                titleLeading = titleLeading,
-                titleSubtitle = titleSubtitle,
-                titleMaxLines = titleMaxLines,
-                titleStyle = titleStyle,
                 titleSuffix = titleSuffix,
-                titleEyebrow = titleEyebrow,
-                titleTrailing = titleTrailing,
-                titleFooter = titleFooter,
-                titleOnClick = titleOnClick,
+                largeTitleOptions =
+                    LargeTitleOptions(
+                        loading = titleLoading,
+                        leading = titleLeading,
+                        subtitle = titleSubtitle,
+                        maxLines = titleMaxLines,
+                        style = titleStyle,
+                        eyebrow = titleEyebrow,
+                        trailing = titleTrailing,
+                        footer = titleFooter,
+                        onClick = titleOnClick,
+                    ),
                 listState = pageState,
                 topBarState = topBarState,
                 bottomPadding = host.bottomPadding,
@@ -254,4 +245,27 @@ fun AppPage(
             )
         }
     }
+}
+
+@Composable
+private fun PublishPageHeader(
+    motion: HeaderMotionController,
+    entryKey: Any,
+    leading: List<GlasmioHeaderGroup>,
+    headerActions: List<GlasmioHeaderAction>?,
+    actionsSink: HeaderActionsSink?,
+    backdrop: LayerBackdrop?,
+) {
+    // A toolbar child can recompose without AppPage. Read its snapshot state in this sibling.
+    val actions = headerActions ?: actionsSink?.actions.orEmpty()
+    val spec =
+        NavigationHeaderSpec(
+            leading = leading,
+            trailing =
+                if (actions.isEmpty()) emptyList()
+                else listOf(GlasmioHeaderGroup(key = "primary", actions = actions)),
+            backdrop = backdrop,
+            colors = GlasmioTheme.colors,
+        )
+    SideEffect { motion.updateSpec(entryKey, spec) }
 }

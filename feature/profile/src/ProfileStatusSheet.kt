@@ -46,7 +46,6 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
-import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
@@ -66,8 +65,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.yumeyuka.yumehub.locale.CommonStrings
 import moe.yumeyuka.yumehub.locale.ProfileStrings
-import moe.yumeyuka.yumehub.ui.component.EmojiChoiceCell
+import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.EmojiChoiceCell
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.placeholders.IconTilePlaceholder
 import moe.yumeyuka.yumehub.ui.component.rememberFormTextFieldState
@@ -77,6 +77,7 @@ private const val StatusMaxLength = 80
 @Composable
 internal fun ProfileStatusSheet(
     state: StatusEditorState?,
+    uncertain: Boolean,
     strings: ProfileStrings,
     common: CommonStrings,
     onDismiss: () -> Unit,
@@ -123,6 +124,7 @@ internal fun ProfileStatusSheet(
         if (editor != null) {
             StatusEditorContent(
                 editor = editor,
+                uncertain = uncertain,
                 strings = strings,
                 common = common,
                 onEmojiChange = onEmojiChange,
@@ -139,6 +141,7 @@ internal fun ProfileStatusSheet(
 @Composable
 private fun StatusEditorContent(
     editor: StatusEditorState,
+    uncertain: Boolean,
     strings: ProfileStrings,
     common: CommonStrings,
     onEmojiChange: (String) -> Unit,
@@ -255,9 +258,9 @@ private fun StatusEditorContent(
                     trailing = { VisibilityPicker(editor, strings, onOrganizationChange) },
                 )
             }
-            if (editor.failed) {
+            if (uncertain || editor.failed) {
                 Text(
-                    text = strings.StatusSaveFailed,
+                    text = if (uncertain) common.MutationUncertain else strings.StatusSaveFailed,
                     modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp),
                     style = GlasmioTheme.textStyles.footnote,
                     color = colors.destructive,

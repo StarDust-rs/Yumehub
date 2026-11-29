@@ -64,17 +64,15 @@ private class FeedPagingSource(
     private suspend fun loadPage(params: LoadParams<Int>): LoadResult<Int, FeedEventDto> {
         return try {
             val initial =
-                if (params is LoadParams.Refresh) snapshot.initialPage(FeedPageSize) else null
+                if (params is LoadParams.Refresh) snapshot.initialPage(FeedPageSize)?.forRestore()
+                else null
             val result =
                 if (initial != null) {
                     if (!initial.isFresh()) {
-                        context.revalidate(this) {
-                            // 校验首屏不能改写当前列表正用于追加的游标。
-                            val updated = loadFirst(force = true, cursors = mutableMapOf(1 to null))
-                            snapshot.save(updated)
-                            initial != updated.copy(updatedAt = initial.updatedAt)
+                        // 校验首屏不能改写当前列表正用于追加的游标。
+                        snapshot.revalidateInBackground(this, initial) {
+                            loadFirst(force = true, cursors = mutableMapOf(1 to null))
                         }
-                        if (invalid) return LoadResult.Invalid()
                     }
                     initial
                 } else {
@@ -85,10 +83,13 @@ private class FeedPagingSource(
                         )
                     }
                 }
-            cursors[result.page] = result.requestCursor
-            cursors[result.page + 1] = result.nextCursor
             currentCoroutineContext().ensureActive()
             context.ensureCurrent()
+            if (initial != null) {
+                cursors.putAll(initial.pageCursors)
+                cursors[initial.page] = initial.requestCursor
+                initial.nextCursor?.let { cursors[initial.page + 1] = it }
+            }
             val items =
                 synchronized(seen) {
                     val local = mutableSetOf<String>()
@@ -101,6 +102,7 @@ private class FeedPagingSource(
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
+            snapshot.discardDenied(error)
             LoadResult.Error(error)
         }
     }
@@ -113,9 +115,36 @@ private class FeedPagingSource(
         else loadForward(key, force, cursors)
     }
 
-    private suspend fun loadFirst(force: Boolean, cursors: MutableMap<Int, String?>) =
-        if (sort == FeedSort.Oldest) loadReverseTail(requestPage(1, force, cursors), force, cursors)
-        else loadForward(null, force, cursors)
+    private fun PagingSnapshotPage<FeedEventDto>.forRestore(): PagingSnapshotPage<FeedEventDto> {
+        if (sort != FeedSort.Oldest || nextKey == null) return this
+        // Older snapshots kept only the tail's cursor. Don't rebuild its predecessors from a
+        // different server generation while the cached rows are visible.
+        val complete =
+            pageCursors.size == page &&
+                pageCursors.containsKey(1) &&
+                pageCursors[1] == null &&
+                (2..page).all { !pageCursors[it].isNullOrBlank() } &&
+                pageCursors[page] == requestCursor &&
+                nextKey == page - 1
+        return if (complete) this
+        else
+            copy(
+                nextKey = null,
+                nextCursor = null,
+                boundaryInvalid = true,
+                pageCursors = emptyMap(),
+            )
+    }
+
+    private suspend fun loadFirst(
+        force: Boolean,
+        cursors: MutableMap<Int, String?>,
+    ): PagingSnapshotPage<FeedEventDto> {
+        if (sort != FeedSort.Oldest) return loadForward(null, force, cursors)
+        val result = loadReverseTail(requestPage(1, force, cursors), force, cursors)
+        return if (result.nextKey == null) result
+        else result.copy(pageCursors = cursors.filterKeys { it <= result.page })
+    }
 
     private suspend fun loadForward(
         key: Int?,
@@ -137,7 +166,7 @@ private class FeedPagingSource(
     ): PagingSnapshotPage<FeedEventDto> {
         var currentPage = key
         while (true) {
-            val response = requestPage(currentPage, force, cursors)
+            val response = requestPage(currentPage, force, cursors, captureNext = false)
             val items = response.filtered(ascending = true)
             val next = (currentPage - 1).takeIf { it >= 1 }
             if (items.isNotEmpty() || next == null) {
@@ -170,48 +199,39 @@ private class FeedPagingSource(
         else loadReverse(next, force, cursors)
     }
 
-    /** UI 仍使用既有整页缓存，官方接口实际以 endCursor 追加；快照恢复时按缓存页重建游标链。 */
     private suspend fun requestPage(
         page: Int,
         force: Boolean,
         cursors: MutableMap<Int, String?>,
+        captureNext: Boolean = true,
     ): PagingSnapshotPage<FeedEventDto> {
-        val first = if (cursors.containsKey(page)) page else 1
-        for (current in first..page) {
-            if (current < page && cursors.containsKey(current + 1)) continue
-            check(cursors.containsKey(current)) { "Dashboard feed cursor was missing" }
-            val result =
-                context.await(
-                    key = "official-page:$current:after:${cursors[current]}:size:$FeedPageSize",
-                    serializer = DashboardFeedPage.serializer(),
-                    force = force && current == page,
-                ) {
-                    api.page(
-                        login,
-                        cursors[current],
-                    )
-                }
-            val next = result.nextCursor
-            if (next != null) {
-                check(cursors.filterKeys { it <= current }.values.none { it == next }) {
-                    "GitHub returned a repeated feed cursor"
-                }
-                cursors[current + 1] = next
+        check(cursors.containsKey(page)) { "Dashboard feed cursor was missing" }
+        val after = cursors[page]
+        val result =
+            context.await(
+                key = "official-page:$page:after:$after:size:$FeedPageSize",
+                serializer = DashboardFeedPage.serializer(),
+                force = force,
+            ) {
+                api.page(login, after)
             }
-            if (current == page)
-                return PagingSnapshotPage(
-                    items = result.items,
-                    prevKey = (page - 1).takeIf { it >= 1 },
-                    nextKey = if (next != null) page + 1 else null,
-                    pageSize = FeedPageSize,
-                    updatedAt = System.currentTimeMillis(),
-                    page = page,
-                    requestCursor = cursors[current],
-                    nextCursor = next,
-                )
-            check(next != null) { "Dashboard feed ended before the requested page" }
+        val next = result.nextCursor
+        if (next != null && captureNext) {
+            check(cursors.none { (index, cursor) -> index <= page && cursor == next }) {
+                "GitHub returned a repeated feed cursor"
+            }
+            cursors[page + 1] = next
         }
-        error("Invalid dashboard feed page")
+        return PagingSnapshotPage(
+            items = result.items,
+            prevKey = (page - 1).takeIf { it >= 1 },
+            nextKey = if (next != null) page + 1 else null,
+            pageSize = FeedPageSize,
+            updatedAt = System.currentTimeMillis(),
+            page = page,
+            requestCursor = after,
+            nextCursor = next,
+        )
     }
 
     private fun PagingSnapshotPage<FeedEventDto>.filtered(ascending: Boolean): List<FeedEventDto> =

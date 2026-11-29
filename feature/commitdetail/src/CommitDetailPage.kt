@@ -105,32 +105,19 @@ fun CommitDetailPage(route: CommitDetailRoute, account: String) {
         },
     ) {
         if (state.failed) {
-            val sections = listOfNotNull(files, parents, pullRequests)
-            val emptySections =
-                sections.all { rows ->
-                    rows.slots.snapshot.isEmpty() && !rows.slots.isEmptyResult
+            item(key = "commit-detail-error") {
+                if (revision == null) {
+                    ReadFailureState(
+                        offline = state.failure?.isEmptyStateNetworkFailure() == true,
+                        message = strings.Activity.LoadFailed,
+                        retry = viewModel::load,
+                        modifier = Modifier.fillParentMaxHeight(),
+                    )
+                } else {
+                    ReadFailureRow(strings.Activity.LoadFailed, viewModel::load)
                 }
-            if (readyDetail == null && emptySections) {
-                val offline =
-                    state.failure?.isEmptyStateNetworkFailure() == true &&
-                        sections.all { rows ->
-                            val refresh = rows.pages.loadState.refresh as? LoadState.Error
-                            rows.sync !is RevalidationState.Failed &&
-                                (refresh == null || refresh.error.isEmptyStateNetworkFailure())
-                        }
-                item(key = "commit-detail-offline") {
-                    if (offline) {
-                        OfflineEmptyState(Modifier.fillParentMaxHeight())
-                    } else {
-                        EmptyState(
-                            scene = EmptyScene.Inbox,
-                            title = strings.Activity.LoadFailed,
-                            modifier = Modifier.fillParentMaxHeight(),
-                        )
-                    }
-                }
-                return@AppPage
             }
+            if (revision == null) return@AppPage
         }
         if (!information) {
             if (readyDetail != null || !state.failed) {
@@ -169,7 +156,7 @@ fun CommitDetailPage(route: CommitDetailRoute, account: String) {
                     ->
                     DiffFileCard(file, expansions, Modifier.fillMaxWidth())
                 }
-                commitPageStatus(files, strings, showEmptyFailure = true)
+                commitPageStatus(files, strings, fullHeight = true)
             } else if (!state.failed) {
                 readingItem(key = "commit-files-pending") { DiffFileCard(null, expansions) }
             }
@@ -389,39 +376,39 @@ private fun <T : Any> CommitSource<T>.collectRows(id: (T) -> String): CommitRows
 private fun LazyListScope.commitPageStatus(
     rows: CommitRows<*>,
     strings: AppStrings,
-    showEmptyFailure: Boolean = false,
+    fullHeight: Boolean = false,
 ) {
     val loads = rows.pages.loadState
-    val refreshError = (loads.refresh as? LoadState.Error)?.error
-    if (showEmptyFailure && refreshError != null && rows.slots.snapshot.isEmpty() && !rows.slots.isEmptyResult) {
+    val validationError = (rows.sync as? RevalidationState.Failed)?.error
+    val coldFailure =
+        rows.slots.accessDeniedError
+            ?: (loads.refresh as? LoadState.Error)?.error
+            ?: validationError?.takeIf { it.invalidatesCachedContent() }
+    if (coldFailure != null && rows.slots.snapshot.isEmpty()) {
+        val retry =
+            when {
+                coldFailure === validationError -> rows.source.retryRevalidation
+                rows.slots.accessDeniedError != null -> rows.pages::refresh
+                else -> rows.pages::retry
+            }
         item(key = "${rows.source.key}:empty-error") {
-            if (refreshError.isEmptyStateNetworkFailure()) {
-                OfflineEmptyState(Modifier.fillParentMaxHeight(0.65f))
-            } else {
-                EmptyState(
-                    scene = EmptyScene.Inbox,
-                    title = strings.Activity.LoadFailed,
+            if (fullHeight) {
+                ReadFailureState(
+                    offline = coldFailure.isEmptyStateNetworkFailure(),
+                    message = strings.Activity.LoadFailed,
+                    retry = retry,
                     modifier = Modifier.fillParentMaxHeight(0.65f),
                 )
+            } else {
+                ReadFailureRow(strings.Activity.LoadFailed, retry)
             }
         }
-    } else if (loads.append is LoadState.Error || loads.prepend is LoadState.Error) {
-        item(key = "${rows.source.key}:error") {
-            CommitStatusRow(strings.Activity.LoadFailed, rows.pages::retry)
-        }
-    }
-}
-
-@Composable
-private fun CommitStatusRow(message: String, retry: (() -> Unit)? = null) {
-    val host = requireNotNull(LocalAppPageHost.current)
-    GlasmioGroupedList {
-        GlasmioListRow(
-            title = message,
-            detail = if (retry != null) LocalAppStrings.current.Common.Retry else null,
-            showDisclosure = false,
-            showTopSeparator = false,
-            onClick = retry?.let { { if (host.navigationEnabled) it() } },
+    } else {
+        pagingRetryFooter(
+            rows.slots,
+            key = "${rows.source.key}:error",
+            revalidation = rows.sync,
+            onRetryRevalidation = rows.source.retryRevalidation,
         )
     }
 }

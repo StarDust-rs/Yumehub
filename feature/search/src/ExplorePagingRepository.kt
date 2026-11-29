@@ -17,12 +17,12 @@ import moe.yumeyuka.yumehub.data.api.dto.CollaborationItemDto
 import moe.yumeyuka.yumehub.data.api.dto.RepositoryDto
 import moe.yumeyuka.yumehub.data.api.dto.UserDto
 import moe.yumeyuka.yumehub.data.api.dto.workTarget
-import moe.yumeyuka.yumehub.data.cache.CachedDataRepository
-import moe.yumeyuka.yumehub.data.repository.GraphQlSearchRepository
-import moe.yumeyuka.yumehub.data.repository.PagingRepository
-import moe.yumeyuka.yumehub.data.repository.PagingContext
 import moe.yumeyuka.yumehub.data.cache.CacheTag
+import moe.yumeyuka.yumehub.data.cache.CachedDataRepository
 import moe.yumeyuka.yumehub.data.cache.DataDomain
+import moe.yumeyuka.yumehub.data.repository.GraphQlSearchRepository
+import moe.yumeyuka.yumehub.data.repository.PagingContext
+import moe.yumeyuka.yumehub.data.repository.PagingRepository
 import moe.yumeyuka.yumehub.data.repository.PagingSnapshot
 import moe.yumeyuka.yumehub.data.repository.SearchCodeFile
 import moe.yumeyuka.yumehub.data.repository.SearchSlice
@@ -45,12 +45,19 @@ internal class ExplorePagingRepository(
 
     fun search(account: String, query: String, category: ExploreCategory): ExploreSearch {
         val queryKey = key(query, category)
-        val tags = setOf(CacheTag(when (category) {
-            ExploreCategory.Issues, ExploreCategory.PullRequests -> DataDomain.Work
-            ExploreCategory.People, ExploreCategory.Organizations -> DataDomain.Relationships
-            ExploreCategory.Code -> DataDomain.Content
-            ExploreCategory.Repositories -> DataDomain.Repositories
-        }))
+        val tags =
+            setOf(
+                CacheTag(
+                    when (category) {
+                        ExploreCategory.Issues,
+                        ExploreCategory.PullRequests -> DataDomain.Work
+                        ExploreCategory.People,
+                        ExploreCategory.Organizations -> DataDomain.Relationships
+                        ExploreCategory.Code -> DataDomain.Content
+                        ExploreCategory.Repositories -> DataDomain.Repositories
+                    },
+                ),
+            )
         val summary =
             cache.sessionResource(account, "explore-summaries-v1") { Summaries() }.get(queryKey)
         fun <T : Any> pages(
@@ -193,12 +200,9 @@ private class SearchPagingSource<T : Any>(
                     }
                 } else {
                     if (!initial.isFresh()) {
-                        context.revalidate(this) {
-                            val updated = network(1, force = true, cursors = mutableMapOf(1 to null))
-                            snapshot.save(updated)
-                            initial != updated.copy(updatedAt = initial.updatedAt)
+                        snapshot.revalidateInBackground(this, initial) {
+                            network(1, force = true, cursors = mutableMapOf(1 to null))
                         }
-                        if (invalid) return LoadResult.Invalid()
                     }
                     initial
                 }
@@ -228,6 +232,7 @@ private class SearchPagingSource<T : Any>(
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
+            snapshot.discardDenied(error)
             LoadResult.Error(error)
         }
     }

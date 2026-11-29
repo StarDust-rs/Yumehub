@@ -1,7 +1,8 @@
 package moe.yumeyuka.yumehub.feature.actions
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -12,7 +13,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.yumeyucca.lucide.Download
 import io.github.yumeyucca.lucide.ExternalLink
@@ -28,7 +28,6 @@ import moe.yumeyuka.yumehub.data.download.DownloadStore
 import moe.yumeyuka.yumehub.data.repository.*
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.*
-import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReleaseAssetPlaceholder
 import moe.yumeyuka.yumehub.ui.component.placeholders.TitleRowPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.*
@@ -67,9 +66,6 @@ internal class ActionsDetailModel(
     val appending
         get() = loading && lastAppend
 
-    val appendFailed
-        get() = failure != null && lastAppend
-
     var artifacts by mutableStateOf<WorkflowArtifacts?>(null)
         private set
 
@@ -90,11 +86,11 @@ internal class ActionsDetailModel(
     private val runId
         get() = route.run ?: detail?.url?.substringAfterLast('/')?.toLongOrNull()
 
-    val canRetryArtifacts get() = runId != null
-
     val waitingForArtifacts: Boolean
         get() =
-            artifacts == null && artifactFailure == null && (runId != null || (detail == null && loading))
+            artifacts == null &&
+                artifactFailure == null &&
+                (runId != null || (detail == null && loading))
 
     init {
         runId?.let(::observeArtifacts)
@@ -126,6 +122,7 @@ internal class ActionsDetailModel(
                             artifacts = null
                             artifactFirstPage = null
                             artifactPageLoading = null
+                    artifactAppendFailed = false
                             artifactFailure = state.error
                             return@collect
                         }
@@ -171,7 +168,6 @@ internal class ActionsDetailModel(
         if (append && (loading || detail?.next == null)) return
         request?.cancel()
         val previous = detail
-        val knownRun = runId
         lastAppend = append
         loading = true
         failure = null
@@ -190,7 +186,7 @@ internal class ActionsDetailModel(
                     if (append)
                         result.copy(jobs = (previous!!.jobs + result.jobs).distinctBy { it.id })
                     else result
-                if (knownRun == null) runId?.let { observeArtifacts(it) }
+                if (artifactObserver?.isActive != true) runId?.let(::observeArtifacts)
             } catch (e: CancellationException) {
                 throw e
             } catch (error: Exception) {
@@ -202,6 +198,7 @@ internal class ActionsDetailModel(
                     artifacts = null
                     artifactFirstPage = null
                     artifactPageLoading = null
+                    artifactAppendFailed = false
                     artifactFailure = error
                 }
                 failure = error
@@ -230,7 +227,6 @@ fun ActionsPage(
     open: (ActionsRoute) -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    val repo: WorkflowRepository = koinInject()
     if (route.run == null && route.suite == null) {
         ActionsHistoryPage(route, account) { row ->
             open(
@@ -287,15 +283,22 @@ fun ActionsPage(
                 lineHeight = 32.sp,
                 fontWeight = FontWeight.Bold,
             ),
-        itemSpacing = 12.dp,
+        itemSpacing = 0.dp,
         actions = {
             ToolbarActions(
                 toolbarIcon(Lucide.RefreshCw, strings.Repository.Refresh) {
                     vm.load()
                     vm.retryArtifacts()
                 },
-                if (detail?.canRerunFailed == true || command?.phase == WritePhase.UNCERTAIN) toolbarIcon(Lucide.RotateCcw,
-                    strings.Activity.RerunFailed, enabled = command?.phase != WritePhase.PENDING) { confirm = true } else null,
+                if (detail?.canRerunFailed == true || command?.phase == WritePhase.UNCERTAIN)
+                    toolbarIcon(
+                        Lucide.RotateCcw,
+                        strings.Activity.RerunFailed,
+                        enabled = command?.phase != WritePhase.PENDING,
+                    ) {
+                        confirm = true
+                    }
+                else null,
                 url?.let {
                     toolbarIcon(Lucide.ExternalLink, strings.Repository.OpenInBrowser) { browser(it) }
                 },
@@ -304,9 +307,15 @@ fun ActionsPage(
     ) {
         if (command?.phase == WritePhase.PENDING || command?.phase == WritePhase.UNCERTAIN) {
             item(key = "rerun-status") {
-                GlasmioGroupedList {
-                    GlasmioListRow(title = if (command.phase == WritePhase.PENDING) strings.Common.MutationPending else strings.Common.MutationUncertain,
-                        onClick = if (command.phase == WritePhase.UNCERTAIN) ({ confirm = true }) else null)
+                GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
+                    GlasmioListRow(
+                        title =
+                            if (command.phase == WritePhase.PENDING) strings.Common.MutationPending
+                            else strings.Common.MutationUncertain,
+                        onClick =
+                            if (command.phase == WritePhase.UNCERTAIN) ({ confirm = true })
+                            else null,
+                    )
                 }
             }
         }
@@ -321,96 +330,129 @@ fun ActionsPage(
                 vm.failure?.isEmptyStateNetworkFailure() == true &&
                     vm.artifactFailure?.isEmptyStateNetworkFailure() != false
             item(key = "run-offline") {
-                if (offline) {
-                    OfflineEmptyState(Modifier.fillParentMaxHeight())
-                } else {
-                    EmptyState(
-                        scene = EmptyScene.Inbox,
-                        title = strings.Activity.LoadFailed,
-                        modifier = Modifier.fillParentMaxHeight(),
-                    )
-                }
+                ReadFailureState(
+                    offline = offline,
+                    message = strings.Activity.LoadFailed,
+                    retry = {
+                        vm.retry()
+                        if (vm.artifactFailure != null) vm.retryArtifacts()
+                    },
+                    modifier = Modifier.fillParentMaxHeight(),
+                )
             }
             return@AppPage
         }
-        // Keep the first section anchored while an external run link resolves its data.
-        item(key = "artifacts") {
-            ListSection(strings.Release.Artifacts) {
-                LoadingContent(
-                    loading = vm.waitingForArtifacts,
-                    placeholder = { ReleaseAssetPlaceholder(showTopSeparator = false) },
-                ) {
-                    Column {
-                        files.forEachIndexed { index, file ->
-                            key(file.id) {
-                                ArtifactRow(file, index > 0, true) {
-                                    if (host.navigationEnabled && !file.expired) {
-                                        try {
-                                            downloads.enqueueArtifact(account, route.owner, route.name, file)
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, strings.Activity.DownloadFailed, Toast.LENGTH_LONG)
-                                                .show()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        LoadingContent(
-                            loading = vm.artifactPageLoading != null,
-                            placeholder = { ReleaseAssetPlaceholder(showTopSeparator = files.isNotEmpty()) },
-                        ) {
-                            when {
-                                vm.artifactAppendFailed ->
-                                    GlasmioListRow(title = strings.Activity.LoadFailed, detail = strings.Common.Retry, onClick = vm::loadMoreArtifacts)
-                                artifacts?.next != null ->
-                                    GlasmioListRow(
-                                        title = strings.Activity.LoadMoreItems,
-                                        enabled = vm.artifactPageLoading == null,
-                                        onClick = vm::loadMoreArtifacts,
-                                    )
-                                files.isEmpty() && (artifacts != null || detail != null) -> GlasmioListRow(title = strings.Activity.NoArtifacts)
-                            }
+        val artifactStatus =
+            vm.waitingForArtifacts ||
+                vm.artifactPageLoading != null ||
+                vm.artifactAppendFailed ||
+                vm.artifactFailure != null ||
+                artifacts?.next != null ||
+                (artifacts != null && files.isEmpty())
+        val artifactCount = files.size + if (artifactStatus) 1 else 0
+        if (artifactCount > 0)
+            item(key = "artifacts-heading") {
+                SectionHeader(strings.Release.Artifacts, Modifier.padding(bottom = 8.dp))
+            }
+        itemsIndexed(
+            files,
+            key = { _, file -> "artifact:${file.id}" },
+            contentType = { _, _ -> "artifact" },
+        ) { index, file ->
+            LazyGroupedRow(index, artifactCount) {
+                ArtifactRow(file, index > 0, host.navigationEnabled) {
+                    if (host.navigationEnabled && !file.expired) {
+                        try {
+                            downloads.enqueueArtifact(account, route.owner, route.name, file)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                    context,
+                                    strings.Activity.DownloadFailed,
+                                    Toast.LENGTH_LONG,
+                                )
+                                .show()
                         }
                     }
                 }
             }
         }
-        item(key = "jobs") {
-            GlasmioGroupedList {
-                LoadingContent(
-                    loading = vm.loading && detail == null,
-                    placeholder = { TitleRowPlaceholder() },
-                ) {
-                    Column {
-                        detail?.jobs?.forEachIndexed { index, job ->
-                            key(job.id) { WorkflowRow(job, onClick = null, separator = index > 0) }
-                        }
-                        LoadingContent(
-                            loading = vm.appending,
-                            placeholder = { TitleRowPlaceholder(showTopSeparator = true) },
-                        ) {
-                            when {
-                                vm.appendFailed ->
-                                    GlasmioListRow(
-                                        title = strings.Activity.LoadFailed,
-                                        detail = strings.Common.Retry,
-                                        onClick = vm::retry,
-                                    )
-                                detail?.next != null ->
-                                    GlasmioListRow(
-                                        title = strings.Activity.LoadMoreItems,
-                                        enabled = !vm.loading,
-                                        onClick = { vm.load(append = true) },
-                                    )
-                                detail?.jobs.isNullOrEmpty() ->
-                                    GlasmioListRow(title = strings.Activity.NoJobs)
-                            }
-                        }
+        if (artifactStatus)
+            item(key = "artifacts-status") {
+                LazyGroupedRow(files.size, artifactCount) {
+                    when {
+                        vm.artifactAppendFailed ->
+                            GlasmioListRow(
+                                title = strings.Activity.LoadFailed,
+                                detail = strings.Common.Retry,
+                                enabled = host.navigationEnabled,
+                                onClick = vm::loadMoreArtifacts,
+                            )
+                        vm.artifactFailure != null ->
+                            GlasmioListRow(
+                                title = strings.Release.AssetsLoadFailed,
+                                detail = strings.Common.Retry,
+                                enabled = host.navigationEnabled,
+                                onClick = vm::retryArtifacts,
+                            )
+                        vm.waitingForArtifacts || vm.artifactPageLoading != null ->
+                            ReleaseAssetPlaceholder(showTopSeparator = files.isNotEmpty())
+                        artifacts?.next != null ->
+                            GlasmioListRow(
+                                title = strings.Activity.LoadMoreItems,
+                                enabled = host.navigationEnabled,
+                                onClick = vm::loadMoreArtifacts,
+                            )
+                        else -> GlasmioListRow(title = strings.Activity.NoArtifacts)
                     }
                 }
             }
+        val jobs = detail?.jobs.orEmpty()
+        val jobStatus =
+            vm.failure != null ||
+                vm.appending ||
+                vm.loading && detail == null ||
+                detail?.next != null ||
+                (detail != null && jobs.isEmpty())
+        val jobCount = jobs.size + if (jobStatus) 1 else 0
+        itemsIndexed(jobs, key = { _, job -> "job:${job.id}" }, contentType = { _, _ -> "job" }) {
+            index,
+            job ->
+            LazyGroupedRow(
+                index,
+                jobCount,
+                if (index == 0) Modifier.padding(top = 12.dp) else Modifier,
+            ) {
+                WorkflowRow(job, onClick = null, separator = index > 0)
+            }
+        }
+        if (jobStatus)
+            item(key = "jobs-status") {
+                LazyGroupedRow(
+                    jobs.size,
+                    jobCount,
+                    if (jobs.isEmpty()) Modifier.padding(top = 12.dp) else Modifier,
+                ) {
+                    when {
+                        vm.failure != null ->
+                            GlasmioListRow(
+                                title = strings.Activity.LoadFailed,
+                                detail = strings.Common.Retry,
+                                enabled = host.navigationEnabled,
+                                onClick = vm::retry,
+                            )
+                        vm.loading && (detail == null || vm.appending) ->
+                            TitleRowPlaceholder(showTopSeparator = jobs.isNotEmpty())
+                        detail?.next != null ->
+                            GlasmioListRow(
+                                title = strings.Activity.LoadMoreItems,
+                                enabled = host.navigationEnabled && !vm.loading,
+                                onClick = { vm.load(append = true) },
+                            )
+                        else -> GlasmioListRow(title = strings.Activity.NoJobs)
+                    }
+                }
         }
     }
     if (confirm && suite != null && (detail?.canRerunFailed == true || command?.phase == WritePhase.UNCERTAIN)) {

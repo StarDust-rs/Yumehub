@@ -41,18 +41,18 @@ import moe.yumeyuka.yumehub.core.model.GithubRepositoryLocation
 import moe.yumeyuka.yumehub.core.model.parseGithubLink
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
+import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.placeholders.AvatarPlaceholder
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.platform.LocalPageLinkHandler
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
@@ -492,6 +492,8 @@ fun RepositoryPage(
                 },
                 onSwitchRef = { if (host.navigationEnabled) viewModel.switchRef(it) },
                 onLoadRefs = { if (host.navigationEnabled) viewModel.loadRefs() },
+                onRetryRepository = { if (host.navigationEnabled) viewModel.retryRepository() },
+                onRetryReadme = { if (host.navigationEnabled) viewModel.retryReadme() },
                 // 转场输入由 Decompose 拦截，栈顶归属只校验回调，避免整组控件切换到禁用色。
                 enabled = true,
                 onOpenIssues = {

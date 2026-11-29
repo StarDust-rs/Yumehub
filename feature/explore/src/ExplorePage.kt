@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.paging.LoadState
 import io.github.yumeyucca.lucide.ListFilter
 import io.github.yumeyucca.lucide.Lucide
 import io.github.yumeyucca.lucide.Search
@@ -30,9 +29,9 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingContent
-import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
+import moe.yumeyuka.yumehub.ui.component.collaborationPagingStatus
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
 import org.koin.androidx.compose.koinViewModel
@@ -62,18 +61,18 @@ fun ExplorePage(
         remember(feed, session, options, lifecycle) {
             feed.eventsFor(login, options).flowWithLifecycle(lifecycle, Lifecycle.State.RESUMED)
         }
+    val revalidation =
+        remember(feed, session, feedKey) {
+            if (login != null && feedKey != null) feed.revalidation(login, feedKey)
+            else IdlePagingRevalidation
+        }
     PagingContent(
         source = eventsWhileVisible,
         contentKey = session to feedKey,
-        revalidation =
-            remember(feed, session, feedKey) {
-                if (login != null && feedKey != null) feed.revalidation(login, feedKey)
-                else IdlePagingRevalidation
-            },
+        revalidation = revalidation,
         onRetryRevalidation =
             if (login != null && feedKey != null) ({ feed.retryRevalidation(login, feedKey) })
             else null,
-        showLoadErrors = false,
     ) { paging ->
         val events = paging.items
         val slots =
@@ -124,33 +123,28 @@ fun ExplorePage(
             },
         ) {
             item(key = "explore-activity-spacing") { Spacer(Modifier.height(12.dp)) }
-            val coldFailure = (events.loadState.refresh as? LoadState.Error)?.error
-            val scene =
-                when {
-                    slots.snapshot.isNotEmpty() -> null
-                    !slots.isEmptyResult && coldFailure?.isEmptyStateNetworkFailure() == true ->
-                        EmptyScene.Offline
-                    options == null -> if (settingsFailed) EmptyScene.Inbox else null
-                    filters.isEmpty() || slots.isEmptyResult || coldFailure != null ->
-                        if (filters.size < FeedFilter.entries.size) EmptyScene.Search
-                        else EmptyScene.Inbox
-                    else -> null
-                }
-            if (scene != null) {
-                item(key = "explore-feed-empty") {
-                    if (scene == EmptyScene.Offline) {
-                        OfflineEmptyState(Modifier.fillParentMaxHeight())
-                    } else {
-                        EmptyState(
-                            scene = scene,
-                            title = strings.Explore.EmptyFeed,
+            if (options == null) {
+                if (settingsFailed)
+                    item(key = "explore-options-error") {
+                        ReadFailureState(
+                            offline = false,
+                            message = strings.Activity.LoadFailed,
+                            retry = feed::restoreOptions,
                             modifier = Modifier.fillParentMaxHeight(),
-                            verticalBias = -0.1f,
                         )
                     }
-                }
+                return@AppPage
             }
-            if (options == null || filters.isEmpty()) return@AppPage
+            if (filters.isEmpty()) {
+                item(key = "explore-feed-empty") {
+                    EmptyState(
+                        scene = EmptyScene.Search,
+                        title = strings.Explore.EmptyFeed,
+                        modifier = Modifier.fillParentMaxHeight(),
+                    )
+                }
+                return@AppPage
+            }
             FeedScreen(
                 slots = slots,
                 cards = cards,
@@ -160,6 +154,14 @@ fun ExplorePage(
                 onOpenRepository = onOpenRepository,
                 onOpenWork = onOpenWork,
                 onOpenUser = onOpenUser,
+            )
+            collaborationPagingStatus(
+                slots,
+                strings.Explore.Title,
+                emptyMessage = strings.Explore.EmptyFeed,
+                emptyScene =
+                    if (filters.size < FeedFilter.entries.size) EmptyScene.Search
+                    else EmptyScene.Inbox,
             )
         }
     }

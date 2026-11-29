@@ -3,13 +3,8 @@ package moe.yumeyuka.yumehub.feature.repositories
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
-import androidx.paging.cachedIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,7 +84,6 @@ internal class RepositoryViewModel(
     private val login: String,
     private val pagingRepository: PagingRepository,
 ) : ViewModel() {
-  private var listingScope = newListingScope()
   private val mutableListing = MutableStateFlow(createListing(RepositoryFilters()))
   val listing = mutableListing.asStateFlow()
   private val mutableLanguages = MutableStateFlow<RepositoryLanguages?>(null)
@@ -100,17 +94,12 @@ internal class RepositoryViewModel(
     loadLanguages()
   }
 
-  private fun newListingScope() =
-      CoroutineScope(
-          viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]),
-      )
-
-  private fun createListing(filter: RepositoryFilters) =
-      RepositoryListing(
-          filter,
-          repositoryPages(repositories, login, pagingRepository, filter).cachedIn(listingScope),
-          pagingRepository.revalidation(login, repositoryPagingKey(filter)),
-      )
+    private fun createListing(filter: RepositoryFilters) =
+        RepositoryListing(
+            filter,
+            repositoryPages(repositories, login, pagingRepository, filter),
+            pagingRepository.revalidation(login, repositoryPagingKey(filter)),
+        )
 
   fun retryRevalidation() {
     pagingRepository.retryRevalidation(login, repositoryPagingKey(listing.value.filters))
@@ -118,10 +107,8 @@ internal class RepositoryViewModel(
 
   private fun changeFilters(next: RepositoryFilters) {
     if (next == mutableListing.value.filters) return
-    // 页面只收到完整的新数据源；旧分页收集随本代 scope 一起取消。
-    listingScope.cancel()
-    listingScope = newListingScope()
-    mutableListing.value = createListing(next)
+        // 替换页面订阅；共享 Pager 自行缓存已加载的分页。
+        mutableListing.value = createListing(next)
   }
 
   fun setType(value: String) = changeFilters(listing.value.filters.copy(type = value))

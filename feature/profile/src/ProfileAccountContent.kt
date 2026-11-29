@@ -27,8 +27,8 @@ import io.github.neoruaa.glasmio.ui.LocalGlasmioSidebarPressReset
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import io.github.yumeyucca.lucide.*
 import moe.yumeyuka.yumehub.data.api.dto.ProfileDto
-import moe.yumeyuka.yumehub.locale.ProfileStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.locale.ProfileStrings
 import moe.yumeyuka.yumehub.ui.component.*
 import moe.yumeyuka.yumehub.ui.component.placeholders.*
 import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
@@ -39,6 +39,9 @@ import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 internal fun LazyListScope.ProfileAccountContent(
     state: ProfileUiState,
     strings: ProfileStrings,
+    readmeRetrying: Boolean,
+    onRetryProfile: () -> Unit,
+    onRetryReadme: () -> Unit,
     onEditStatus: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFollowing: () -> Unit,
@@ -56,15 +59,12 @@ internal fun LazyListScope.ProfileAccountContent(
     item(key = "profile-actions") { ProfileActionCards(strings, onOpenSettings) }
     if (state is ProfileUiState.Error) {
         item(key = "profile-error") {
-            if (state.cause.isEmptyStateNetworkFailure()) {
-                OfflineEmptyState(Modifier.fillParentMaxHeight())
-            } else {
-                EmptyState(
-                    scene = EmptyScene.Inbox,
-                    title = strings.LoadFailed,
-                    modifier = Modifier.fillParentMaxHeight(),
-                )
-            }
+            ReadFailureState(
+                offline = state.cause.isEmptyStateNetworkFailure(),
+                message = strings.LoadFailed,
+                retry = onRetryProfile,
+                modifier = Modifier.fillParentMaxHeight(),
+            )
         }
     }
     if (state !is ProfileUiState.Error) {
@@ -78,7 +78,9 @@ internal fun LazyListScope.ProfileAccountContent(
                 onOpenOrganizations,
             )
         }
-        readingItem(key = "profile-readme") { ProfileReadmeContent(profile) }
+        readingItem(key = "profile-readme") {
+            ProfileReadmeContent(profile, readmeRetrying, onRetryReadme)
+        }
     }
 }
 
@@ -187,10 +189,27 @@ private fun ProfileDetailsRows(profile: ProfileDto, strings: ProfileStrings) {
 
 /** README 正文：官方 HTML 渲染，走共享阅读分组。 */
 @Composable
-internal fun ProfileReadmeContent(profile: ProfileDto?) {
-    // 没有 README、尚未解析或解析失败时不渲染卡片。
-    if (profile != null && (!profile.readmeResolved || profile.readmeHtml.isNullOrBlank())) return
+internal fun ProfileReadmeContent(
+    profile: ProfileDto?,
+    retrying: Boolean,
+    onRetry: () -> Unit,
+) {
     val readme = profile?.readmeHtml?.takeIf(String::isNotBlank)
+    if (profile != null && readme == null) {
+        if (!profile.readmeResolved) {
+            val strings = LocalAppStrings.current
+            GlasmioGroupedList {
+                GlasmioListRow(
+                    title = strings.Profile.ReadmeLoadFailed,
+                    detail = strings.Common.Retry,
+                    systemName = null,
+                    enabled = !retrying,
+                    onClick = onRetry,
+                )
+            }
+        }
+        return
+    }
     val repositoryUrl = profile?.let {
         "https://github.com/${it.login}/${if (it.isOrganization) ".github" else it.login}"
     }

@@ -31,10 +31,12 @@ internal class PullRequestDiffViewModel(
 
     private var recoveredHead: String? = null
 
-    fun recoverRevision(head: String?) {
-        if (head == null || recoveredHead == head || state.value.data?.head?.sha != head) return
+    fun recoverRevision(head: String?): Boolean {
+        if (head == null || recoveredHead == head || state.value.data?.head?.sha != head)
+            return false
         recoveredHead = head
         refresh()
+        return true
     }
 
     init {

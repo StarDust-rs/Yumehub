@@ -7,7 +7,6 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -24,13 +23,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
-import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListBackground
 import io.github.yumeyucca.lucide.BadgeCheck
 import io.github.yumeyucca.lucide.Copy
 import io.github.yumeyucca.lucide.Download
@@ -40,8 +36,11 @@ import io.github.yumeyucca.lucide.Share
 import moe.yumeyuka.yumehub.core.model.githubWebUri
 import moe.yumeyuka.yumehub.data.repository.GithubReleaseAsset
 import moe.yumeyuka.yumehub.data.repository.GithubReleaseDetail
+import moe.yumeyuka.yumehub.data.repository.RevalidationState
+import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.LazyGroupedRow
 import moe.yumeyuka.yumehub.ui.component.PagingSlots
 import moe.yumeyuka.yumehub.ui.component.SectionHeader
 import moe.yumeyuka.yumehub.ui.component.downloadFileIcon
@@ -55,14 +54,29 @@ internal fun LazyListScope.releaseDownloads(
     detail: GithubReleaseDetail,
     assets: LazyPagingItems<GithubReleaseAsset>,
     slots: PagingSlots<GithubReleaseAsset>,
+    revalidation: RevalidationState?,
+    onRetryRevalidation: () -> Unit,
     onDownload:
         (name: String, url: String, size: Long?, digest: String?, sourceArchive: Boolean) -> Unit,
     onViewAttestation: (String) -> Unit,
-    onRetry: () -> Unit,
 ) {
     val archives = detail.sourceArchives()
-    val failure = assets.loadState.append is LoadState.Error
-    val assetRows = slots.size + if (failure) 1 else 0
+    val loads = assets.loadState
+    val pageFailure =
+        loads.refresh is LoadState.Error ||
+            loads.append is LoadState.Error ||
+            loads.prepend is LoadState.Error
+    val deniedByValidation =
+        (revalidation as? RevalidationState.Failed)?.error?.invalidatesCachedContent() == true
+    val retry =
+        when {
+            deniedByValidation -> onRetryRevalidation
+            slots.accessDeniedError != null -> assets::refresh
+            pageFailure -> assets::retry
+            revalidation is RevalidationState.Failed -> onRetryRevalidation
+            else -> null
+        }
+    val assetRows = slots.size + if (retry != null) 1 else 0
     val showAttestation = detail.immutable && !detail.version.draft
     val sourceRows = archives.size + if (showAttestation) 1 else 0
 
@@ -74,7 +88,7 @@ internal fun LazyListScope.releaseDownloads(
             )
         }
     pagingItemsIndexed(slots, contentType = "release-download") { asset, index, _ ->
-        ReleaseListGroupRow(index, assetRows) {
+        LazyGroupedRow(index, assetRows) {
             LoadingContent(
                 loading = asset == null,
                 placeholder = { ReleaseAssetPlaceholder(showTopSeparator = index > 0) },
@@ -99,14 +113,18 @@ internal fun LazyListScope.releaseDownloads(
             }
         }
     }
-    if (failure) {
+    if (retry != null) {
         item(key = "release-downloads-footer") {
-            ReleaseListGroupRow(slots.size, assetRows) {
+            val host = requireNotNull(LocalAppPageHost.current)
+            val strings = LocalAppStrings.current
+            LazyGroupedRow(slots.size, assetRows) {
                 GlasmioListRow(
-                    title = LocalAppStrings.current.Markdown.Retry,
+                    title = strings.Release.AssetsLoadFailed,
+                    detail = strings.Common.Retry,
+                    enabled = host.navigationEnabled,
                     showTopSeparator = slots.size > 0,
                     showDisclosure = false,
-                    onClick = onRetry,
+                    onClick = retry,
                 )
             }
         }
@@ -120,7 +138,7 @@ internal fun LazyListScope.releaseDownloads(
         }
     archives.forEachIndexed { index, archive ->
         item(key = "release-archive:${archive.extension}") {
-            ReleaseListGroupRow(index, sourceRows) {
+            LazyGroupedRow(index, sourceRows) {
                 ReleaseDownloadRow(
                     showTopSeparator = index > 0,
                     icon = downloadFileIcon(sourceArchive = true),
@@ -133,7 +151,7 @@ internal fun LazyListScope.releaseDownloads(
     }
     if (showAttestation) {
         item(key = "release-attestation:${detail.version.id}") {
-            ReleaseListGroupRow(sourceRows - 1, sourceRows) {
+            LazyGroupedRow(sourceRows - 1, sourceRows) {
                 ReleaseDownloadRow(
                     showTopSeparator = sourceRows > 1,
                     icon = Lucide.BadgeCheck,
@@ -267,30 +285,6 @@ private fun ReleaseDownloadRow(
             }
         },
         onClick = onClick,
-    )
-}
-
-@Composable
-internal fun ReleaseListGroupRow(
-    index: Int,
-    count: Int,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val top = if (index == 0) 26.dp else 0.dp
-    val bottom = if (index == count - 1) 26.dp else 0.dp
-    GlasmioGroupedList(
-        modifier =
-            modifier.glasmioGroupedListBackground(
-                ContinuousRoundedRectangle(
-                    topStart = top,
-                    topEnd = top,
-                    bottomStart = bottom,
-                    bottomEnd = bottom,
-                ),
-            ),
-        framed = false,
-        content = content,
     )
 }
 

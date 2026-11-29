@@ -1,17 +1,20 @@
 package moe.yumeyuka.yumehub.feature.profile
 
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import moe.yumeyuka.yumehub.data.cache.DataDomain
+import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.storage.mmkv.AccountAvatar
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import org.koin.androidx.compose.koinViewModel
 
 data object ProfileRoute : AppRoute
@@ -31,6 +34,13 @@ fun ProfilePage(
     val viewModel: ProfileViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val statusEditor by viewModel.statusEditor.collectAsStateWithLifecycle()
+    val readmeRetrying by viewModel.readmeRetrying.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(viewModel, context) {
+        viewModel.statusMessages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
     PageRefreshEffect(
         viewModel,
         DataDomain.Profile,
@@ -38,9 +48,6 @@ fun ProfilePage(
         enabled = statusEditor?.blocksRefresh != true,
     ) {
         viewModel.refresh()
-    }
-    if (statusEditor?.let { !it.visible && it.failed } == true) {
-        LoadFailureToast(Unit, strings.Profile.StatusSaveFailed)
     }
     AppPage(
         title = strings.Profile.Title,
@@ -54,6 +61,9 @@ fun ProfilePage(
         ProfileAccountContent(
             state = state,
             strings = strings.Profile,
+            readmeRetrying = readmeRetrying,
+            onRetryProfile = viewModel::refresh,
+            onRetryReadme = viewModel::retryReadme,
             onEditStatus = viewModel::openStatusEditor,
             onOpenSettings = onOpenSettings,
             onOpenFollowing = onOpenFollowing,
@@ -64,6 +74,7 @@ fun ProfilePage(
     }
     ProfileStatusSheet(
         state = statusEditor,
+        uncertain = (state as? ProfileUiState.Content)?.statusPhase == WritePhase.UNCERTAIN,
         strings = strings.Profile,
         common = strings.Common,
         onDismiss = viewModel::dismissStatusEditor,

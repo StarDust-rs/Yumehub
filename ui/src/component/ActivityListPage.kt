@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.yumeyucca.lucide.FileText
 import io.github.yumeyucca.lucide.Lucide
@@ -55,14 +54,16 @@ fun ActivityListPage(
             title = title,
             locked = locked,
             actions = {
-                if (toolbar != null) toolbar { pages.refresh() }
+                val refresh = { if (host.navigationEnabled) pages.refresh() }
+                if (toolbar != null) toolbar(refresh)
                 else
-                    GlasmioIconButton(onClick = { if (host.navigationEnabled) pages.refresh() }) {
-                        AppIcon(
+                    ToolbarActions(
+                        toolbarIcon(
                             Lucide.RefreshCw,
-                            contentDescription = LocalAppStrings.current.Repository.Refresh,
-                        )
-                    }
+                            LocalAppStrings.current.Repository.Refresh,
+                            onClick = refresh,
+                        ),
+                    )
             },
             titleSubtitle = subtitle,
             listState = paging.listState,

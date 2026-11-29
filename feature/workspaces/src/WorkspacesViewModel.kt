@@ -9,6 +9,7 @@ import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -18,15 +19,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import moe.yumeyuka.yumehub.data.repository.WorkspaceCommitDraft
-import moe.yumeyuka.yumehub.data.repository.WorkspaceFileDraft
 import moe.yumeyuka.yumehub.data.cache.CacheTag
 import moe.yumeyuka.yumehub.data.cache.CachedResource
 import moe.yumeyuka.yumehub.data.cache.DataDomain
@@ -38,22 +38,24 @@ import moe.yumeyuka.yumehub.data.repository.RepositoryContentRepository
 import moe.yumeyuka.yumehub.data.repository.RepositoryContentTimeoutException
 import moe.yumeyuka.yumehub.data.repository.RepositoryTextContent
 import moe.yumeyuka.yumehub.data.repository.WorkspaceCommit
+import moe.yumeyuka.yumehub.data.repository.WorkspaceCommitDraft
 import moe.yumeyuka.yumehub.data.repository.WorkspaceEntry
+import moe.yumeyuka.yumehub.data.repository.WorkspaceFileDraft
 import moe.yumeyuka.yumehub.data.repository.WorkspacesFileNotFound
 import moe.yumeyuka.yumehub.data.repository.WorkspacesGraphQlException
 import moe.yumeyuka.yumehub.data.repository.WorkspacesRepository
 import moe.yumeyuka.yumehub.data.repository.WorkspacesTimeoutException
-import moe.yumeyuka.yumehub.data.repository.isRepositoryContentPath
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
+import moe.yumeyuka.yumehub.data.repository.isRepositoryContentPath
 import moe.yumeyuka.yumehub.data.storage.mmkv.CommentDraftStore
 import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
-import moe.yumeyuka.yumehub.locale.WorkspacesStrings
 import moe.yumeyuka.yumehub.locale.CurrentAppStrings
+import moe.yumeyuka.yumehub.locale.WorkspacesStrings
 import moe.yumeyuka.yumehub.ui.component.codeLanguageForFilename
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
-import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
-import moe.yumeyuka.yumehub.ui.navigation.EditorSession
 import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
+import moe.yumeyuka.yumehub.ui.navigation.EditorSession
+import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import retrofit2.HttpException
 
 internal sealed interface WorkspacesLoad<out T> {
@@ -119,7 +121,6 @@ internal class WorkspacesViewModel(
     private var detailsJob: Job? = null
     private var directoryJob: Job? = null
     private var commitJob: Job? = null
-    private var fileJob: Job? = null
     private var saveJob: Job? = null
     private val prefetchJobs = mutableMapOf<String, Job>()
     private val directoryCache =
@@ -132,11 +133,7 @@ internal class WorkspacesViewModel(
         val timestampsLoaded: Boolean = false,
     )
 
-    private var activeSession: EditorSession? = null
-    private var activePath: String? = null
-    private var activeSha: String? = null
-    private var originalSource = ""
-    private var draft = ""
+    private val editors = mutableMapOf<EditorSession, Job?>()
     private var saving = false
 
     private val mutableUiState = MutableStateFlow(WorkspacesUiState())
@@ -174,16 +171,12 @@ internal class WorkspacesViewModel(
         openPath(path, force = false)
     }
 
-    fun openFile(
-        path: String,
-        name: String,
-        submoduleGitUrl: String? = null,
-        anchor: String? = null,
-    ) {
+    fun openFile(path: String, name: String, anchor: String? = null) {
         if (saving || mutableUiState.value.pendingEditor != null) return
         if (!isRepositoryContentPath(path)) return
         val ref = mutableUiState.value.ref ?: return
-        openEditor(name, path, ref, anchor, submoduleGitUrl != null)
+        val session = openEditor(name, path, ref, anchor)
+        mutableUiState.value = mutableUiState.value.copy(pendingEditor = session)
     }
 
     fun navigateUp(): Boolean {
@@ -196,7 +189,7 @@ internal class WorkspacesViewModel(
     fun refresh() {
         if (
             saving ||
-                fileJob?.isActive == true ||
+                editors.values.any { it?.isActive == true } ||
                 directoryJob?.isActive == true ||
                 detailsJob?.isActive == true
         )
@@ -207,9 +200,10 @@ internal class WorkspacesViewModel(
     }
 
     fun retry() {
+        if (saving || detailsJob?.isActive == true || directoryJob?.isActive == true) return
         val state = mutableUiState.value
         if (state.repository is WorkspacesLoad.Error) loadRepository(force = true)
-        else state.ref?.let { loadDirectory(state.path, it, force = true, refreshCommit = false) }
+        else if (state.entries is WorkspacesLoad.Error) openPath(state.path, force = true)
     }
 
     fun retryCommit() {
@@ -227,7 +221,7 @@ internal class WorkspacesViewModel(
         commitJob?.cancel()
         prefetchJobs.values.toList().forEach { it.cancel() }
         prefetchJobs.clear()
-        cancelFileOpening()
+        closeEditors()
         mutableUiState.value =
             mutableUiState.value.copy(
                 ref = branchRef,
@@ -247,17 +241,11 @@ internal class WorkspacesViewModel(
         directoryJob?.cancel()
         commitJob?.cancel()
         branches.reset()
-        cancelFileOpening()
+        closeEditors()
         saveJob?.cancel()
         prefetchJobs.values.toList().forEach { it.cancel() }
         prefetchJobs.clear()
         directoryCache.clear()
-        activeSession?.complete()
-        activeSession = null
-        activePath = null
-        activeSha = null
-        originalSource = ""
-        draft = ""
         saving = false
         mutableUiState.value = WorkspacesUiState()
         loadRepository()
@@ -271,7 +259,8 @@ internal class WorkspacesViewModel(
         mutableUiState.value = mutableUiState.value.copy(repository = WorkspacesLoad.Loading)
         detailsJob = viewModelScope.launch {
             try {
-                val location = route.gitObject
+                val request = route.routeForRestoration()
+                val location = request.gitObject
                 val (target, repositoryUrl) =
                     if (location != null) {
                         val linked =
@@ -293,10 +282,11 @@ internal class WorkspacesViewModel(
                                 contentRepository.loadDetails(account, route.owner, route.name)
                             }
                         val defaultRef = details.defaultBranch?.let { "refs/heads/$it" }
-                        val target = if (route.license && defaultRef != null) {
+                        val target =
+                            if (request.license && defaultRef != null) {
                             val path = contentRepository.loadLicensePath(route.owner, route.name)
                             WorkspaceTarget(defaultRef, path, file = true, anchor = null)
-                        } else if (route.license) null else route.target(defaultRef)
+                            } else if (request.license) null else request.target(defaultRef)
                         target to details.htmlUrl
                     }
                 ensureActive()
@@ -341,7 +331,11 @@ internal class WorkspacesViewModel(
     private fun openPath(path: String, force: Boolean) {
         val ref = mutableUiState.value.ref ?: return
         if (path.isNotEmpty() && !isRepositoryContentPath(path)) return
-        cancelFileOpening()
+        route.rememberDirectory(ref, path)
+        mutableUiState.value.pendingEditor?.let { pending ->
+            editors.remove(pending)?.cancel()
+            mutableUiState.value = mutableUiState.value.copy(pendingEditor = null)
+        }
         commitJob?.cancel()
         prefetchJobs.remove(path)?.cancel()
         val cached = directoryCache[ref to path]
@@ -367,13 +361,11 @@ internal class WorkspacesViewModel(
         loadDirectory(path, ref, force)
     }
 
-    private fun loadDirectory(path: String, ref: String, force: Boolean, refreshCommit: Boolean = true) {
+    private fun loadDirectory(path: String, ref: String, force: Boolean) {
         val account = activeAccount
         val generation = accountGeneration
         val directory = ++directoryGeneration
         directoryJob?.cancel()
-        if (refreshCommit) commitJob?.cancel()
-        cancelFileOpening()
         prefetchJobs.remove(path)?.cancel()
         mutableUiState.value =
             mutableUiState.value.copy(
@@ -389,7 +381,7 @@ internal class WorkspacesViewModel(
                         .takeIf { mutableUiState.value.path == path }
                         .orEmpty(),
             )
-        if (refreshCommit) loadCommit(path)
+        loadCommit(path)
         directoryJob = viewModelScope.launch {
             try {
                 val entries =
@@ -545,34 +537,24 @@ internal class WorkspacesViewModel(
         path: String,
         ref: String,
         anchor: String?,
-        submodule: Boolean,
-    ) {
+    ): EditorSession {
         val language = codeLanguageForFilename(name)
         val line = anchor?.takeIf { it.startsWith("L") }?.drop(1)?.toIntOrNull()?.takeIf { it > 0 }
         val markdownFile = language == "markdown" && line == null
-        val canWrite = ref.startsWith("refs/heads/") && !submodule
+        val canWrite = ref.startsWith("refs/heads/")
         val account = activeAccount
         val generation = tokenStore.sessionGeneration.value
         val url = fileHtmlUrl(ref.removePrefix("refs/heads/"), path)
-        cancelFileOpening()
-        activeSession?.complete()
-        activePath = path
-        activeSha = null
-        originalSource = ""
-        draft = ""
         val showCommit = mutableStateOf(false)
         val commitForm = mutableStateOf<WorkspaceCommitDraft?>(null)
+        var sha: String? = null
+        var originalSource = ""
         var draftBase: String? = null
         val baseChanged = mutableStateOf(false)
         var commit: String? = null
-        var editorPath = path
-        var editorUrl = url
-        var openMarkdownLink: (String) -> Boolean = { false }
         lateinit var session: EditorSession
-        fun current(path: String = editorPath) =
-            editorPath == path &&
-                activePath == path &&
-                activeSession === session &&
+        fun current() =
+            session in editors &&
                 !session.closeRequested &&
                 isCurrentAccount(account) &&
                 generation == tokenStore.sessionGeneration.value &&
@@ -591,26 +573,49 @@ internal class WorkspacesViewModel(
                 filePath = path,
                 previewOnOpen = markdownFile,
                 onOpenMarkdownLink =
-                    if (markdownFile && !submodule) ({ targetUrl -> openMarkdownLink(targetUrl) })
-                    else null,
+                    if (markdownFile) {
+                        { targetUrl, open ->
+                            val linked =
+                                resolveMarkdownEditorLink(targetUrl, route.owner, route.name, ref)
+                            if (
+                                linked == null ||
+                                    !current() ||
+                                    saving ||
+                                    (session.editable && session.source != originalSource)
+                            ) {
+                                false
+                            } else {
+                                open(
+                                    openEditor(
+                                        linked.path.substringAfterLast('/'),
+                                        linked.path,
+                                        ref,
+                                        linked.anchor,
+                                    ),
+                                )
+                                true
+                            }
+                        }
+                    } else null,
                 onSourceChange = { source ->
-                    if (current() && activeSha != null && !saving) {
-                        draft = source
+                    if (current() && sha != null && !saving) {
                         val edit = WorkspaceFileDraft(draftBase, source)
-                        draftStore.saveEncoded(account, fileDraftKey(ref, editorPath)) { Json.encodeToString(edit) }
-                        activeSession?.update(submitEnabled = source != originalSource)
+                        draftStore.saveEncoded(account, fileDraftKey(ref, path)) {
+                            Json.encodeToString(edit)
+                        }
+                        session.update(submitEnabled = source != originalSource)
                     }
                 },
                 onSubmit =
                     if (canWrite)
                         ({
-                            if (current() && activeSha != null && !saving) {
-                                val target = editorPath
+                            if (current() && sha != null && !saving) {
                                 showCommit.value = true
                                 commitForm.value = null
                                 viewModelScope.launch {
-                                    val encoded = draftStore.loadOrNull(account, commitDraftKey(ref, target))
-                                    if (current(target) && showCommit.value) {
+                                    val encoded =
+                                        draftStore.loadOrNull(account, commitDraftKey(ref, path))
+                                    if (current() && showCommit.value) {
                                         try {
                                             commitForm.value = encoded?.let { Json.decodeFromString<WorkspaceCommitDraft>(it) }
                                                 ?: WorkspaceCommitDraft(ref, strings.UpdateFile(session.title))
@@ -634,29 +639,33 @@ internal class WorkspacesViewModel(
                                 baseChanged = baseChanged.value,
                                 onDraftChange = { form ->
                                     commitForm.value = form
-                                    draftStore.saveEncoded(account, commitDraftKey(ref, editorPath)) { Json.encodeToString(form) }
+                                    draftStore.saveEncoded(account, commitDraftKey(ref, path)) {
+                                        Json.encodeToString(form)
+                                    }
                                 },
                                 branches = branches,
                                 onDismiss = { showCommit.value = false },
                                 onConfirm = { form ->
-                                    if (activeSession === editor && showCommit.value) saveFile(ref, form)
+                                    val originalBlob = sha
+                                    if (current() && showCommit.value && originalBlob != null) {
+                                        saveFile(ref, path, originalBlob, draftBase, editor, form)
+                                    }
                                 },
                             )
                         },
                 onRequestEdit =
                     if (canWrite)
                         ({
-                            val targetPath = editorPath
                             val revision = commit
                             if (
-                                current(targetPath) &&
+                                current() &&
                                     revision != null &&
                                     !session.readingOriginal &&
                                     !session.editable
                             ) {
                                 session.readingOriginal = true
                                 session.update(error = null)
-                                fileJob = viewModelScope.launch {
+                                editors[session] = viewModelScope.launch {
                                     try {
                                         val raw =
                                             withTimeoutOrNull(RequestTimeoutMillis) {
@@ -665,26 +674,39 @@ internal class WorkspacesViewModel(
                                                     route.owner,
                                                     route.name,
                                                     revision,
-                                                    targetPath,
-                                                    editorUrl,
+                                                    path,
+                                                    url,
                                                     ref,
                                                 )
                                             } ?: throw RepositoryContentTimeoutException()
-                                        if (!current(targetPath)) return@launch
+                                        if (!current()) return@launch
                                         val text = raw.text
                                         if (text == null || raw.sha == null) {
                                             session.update(error = strings.Unavailable)
                                         } else {
-                                            activeSha = raw.sha
-                                            originalSource = text
-                                            val encoded = draftStore.loadOrNull(account, fileDraftKey(ref, targetPath))
-                                            val restored = if (encoded != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                            val encoded =
+                                                draftStore.loadOrNull(
+                                                    account,
+                                                    fileDraftKey(ref, path),
+                                                )
+                                            val restored =
+                                                if (encoded != null)
+                                                    withContext(Dispatchers.Default) {
                                                 Json.decodeFromString<WorkspaceFileDraft>(encoded)
-                                            } else draftStore.loadOrNull(account, legacyFileDraftKey(ref, targetPath))?.let { WorkspaceFileDraft(null, it) }
-                                            if (!current(targetPath)) return@launch
+                                                    }
+                                                else
+                                                    draftStore
+                                                        .loadOrNull(
+                                                            account,
+                                                            legacyFileDraftKey(ref, path),
+                                                        )
+                                                        ?.let { WorkspaceFileDraft(null, it) }
+                                            if (!current()) return@launch
+                                            sha = raw.sha
+                                            originalSource = text
                                             draftBase = if (restored == null || restored.text == text) raw.sha else restored.blob
                                             baseChanged.value = draftBase != raw.sha
-                                            draft = restored?.text ?: text
+                                            val draft = restored?.text ?: text
                                             session.readHtml = null
                                             session.update(
                                                 source = draft,
@@ -696,7 +718,7 @@ internal class WorkspacesViewModel(
                                     } catch (error: CancellationException) {
                                         throw error
                                     } catch (error: Exception) {
-                                        if (current(targetPath))
+                                        if (current())
                                             session.update(error = error.readErrorMessage())
                                     } finally {
                                         session.readingOriginal = false
@@ -705,14 +727,7 @@ internal class WorkspacesViewModel(
                             }
                         })
                     else null,
-                onDismiss = {
-                    if (activeSession === session) {
-                        fileJob?.cancel()
-                        activeSession = null
-                        activePath = null
-                        activeSha = null
-                    }
-                },
+                onDismiss = { editors.remove(session)?.cancel() },
             )
         fun positionAtLine(text: String) {
             if (line == null) return
@@ -729,21 +744,27 @@ internal class WorkspacesViewModel(
                 state.edit(state.value.copy(selection = TextRange(offset)))
             }
         }
-        activeSession = session
+        editors[session] = null
         fun read(force: Boolean) {
-            val targetPath = editorPath
-            if (!current(targetPath)) return
+            if (!current()) return
             session.fileReadStatus = EditorFileReadStatus.Loading
-            fileJob = viewModelScope.launch {
+            editors[session] = viewModelScope.launch {
                 try {
-                    val resource = contentRepository.preview(account, route.owner, route.name, ref, targetPath)
+                    val resource =
+                        contentRepository.preview(account, route.owner, route.name, ref, path)
                     val preview =
                         withTimeoutOrNull(RequestTimeoutMillis) {
                             resource.awaitOrCached(force) {
-                                workspacesRepository.loadPreview(account, route.owner, route.name, ref, targetPath)
+                                workspacesRepository.loadPreview(
+                                    account,
+                                    route.owner,
+                                    route.name,
+                                    ref,
+                                    path,
+                                )
                             }
                         } ?: resource.cached ?: throw RepositoryContentTimeoutException()
-                    if (!current(targetPath)) return@launch
+                    if (!current()) return@launch
                     if (preview.lines == null && (!markdownFile || preview.html == null)) {
                         session.fileReadStatus =
                             EditorFileReadStatus.Failed(strings.Unavailable, retry = null)
@@ -757,50 +778,19 @@ internal class WorkspacesViewModel(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    if (current(targetPath))
+                    if (current())
                         session.fileReadStatus =
-                            EditorFileReadStatus.Failed(error.readErrorMessage(), error.isEmptyStateNetworkFailure()) { read(true) }
+                            EditorFileReadStatus.Failed(
+                                error.readErrorMessage(),
+                                error.isEmptyStateNetworkFailure(),
+                            ) {
+                                read(true)
+                            }
                 }
             }
         }
-        openMarkdownLink = handler@{ targetUrl ->
-            if (
-                saving ||
-                    activeSession !== session ||
-                    (session.editable && session.source != originalSource)
-            )
-                return@handler false
-            val linkedFile =
-                resolveMarkdownEditorLink(targetUrl, route.owner, route.name, ref)
-                    ?: return@handler false
-            val nextPath = linkedFile.path
-            val nextName = nextPath.substringAfterLast('/')
-            if (!isCurrentAccount(account) || generation != tokenStore.sessionGeneration.value)
-                return@handler false
-            val nextUrl =
-                fileHtmlUrl(ref.removePrefix("refs/heads/"), nextPath) ?: return@handler false
-            cancelFileOpening()
-            editorPath = nextPath
-            editorUrl = nextUrl
-            activePath = nextPath
-            activeSha = null
-            commit = null
-            originalSource = ""
-            draft = ""
-            session.openMarkdownDocument(
-                title = nextName,
-                filePath = nextPath,
-                pageUrl = nextUrl,
-                repositoryRootUrl = repositoryHtmlUrl(),
-                scrollToAnchor = linkedFile.anchor,
-            )
-            read(false)
-            true
-        }
-        if (submodule)
-            session.fileReadStatus = EditorFileReadStatus.Failed(strings.Unavailable, retry = null)
-        else read(false)
-        mutableUiState.value = mutableUiState.value.copy(pendingEditor = session)
+        read(false)
+        return session
     }
 
     fun consumeEditor(session: EditorSession): Boolean {
@@ -826,11 +816,15 @@ internal class WorkspacesViewModel(
             String.serializer(),
         )
 
-    private fun saveFile(sourceRef: String, form: WorkspaceCommitDraft) {
+    private fun saveFile(
+        sourceRef: String,
+        path: String,
+        sha: String,
+        draftBase: String?,
+        session: EditorSession,
+        form: WorkspaceCommitDraft,
+    ) {
         val (ref, headline, body) = form
-        val path = activePath ?: return
-        val sha = activeSha ?: return
-        val session = activeSession ?: return
         if (
             saving ||
                 session.submitting ||
@@ -843,8 +837,14 @@ internal class WorkspacesViewModel(
             return
         val account = activeAccount
         val generation = accountGeneration
-        val token = tokenStore.accessToken.value
-        val submittedText = draft
+        val sessionGeneration = tokenStore.sessionGeneration.value
+        val submittedText = session.source
+        fun ownsSave() =
+            generation == accountGeneration &&
+                sessionGeneration == tokenStore.sessionGeneration.value &&
+                isCurrentAccount(account) &&
+                session in editors &&
+                !session.closeRequested
         val draftKey = fileDraftKey(sourceRef, path)
         val legacyKey = legacyFileDraftKey(sourceRef, path)
         val formKey = commitDraftKey(sourceRef, path)
@@ -859,54 +859,81 @@ internal class WorkspacesViewModel(
         session.update(submitting = true, submitEnabled = false, error = null)
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            val store = draftStore
-            val encoded = Json.encodeToString(form)
-            val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Json.encodeToString(WorkspaceFileDraft(sha, submittedText)) }
-            val savedDraft = store.saveConfirmed(account, draftKey, file) && store.saveConfirmed(account, formKey, encoded)
-            if (!savedDraft) {
-                saving = false
-                if (isCurrentAccount(account) && generation == accountGeneration) {
-                    session.update(
-                        submitting = false,
-                        submitEnabled = true,
-                        error = CurrentAppStrings.current.Common.MutationNotSubmitted,
-                    )
+            val common = CurrentAppStrings.current.Common
+            try {
+                val encoded = Json.encodeToString(form)
+                val file =
+                    withContext(Dispatchers.Default) {
+                        Json.encodeToString(WorkspaceFileDraft(draftBase, submittedText))
                 }
-                return@launch
-            }
-            val coord = workspacesRepository.mutations(account)
-            var capturedError: Exception? = null
-            val receipt =
-                coord.submitCommand(
-                    key = commitKey,
-                    tags = tags,
-                    onConfirmed = {
-                        store.removeIfUnchanged(account, draftKey, file)
-                        store.removeIfUnchanged(account, legacyKey, submittedText)
-                        store.removeIfUnchanged(account, formKey, encoded)
+                if (
+                    !draftStore.saveConfirmed(account, draftKey, file) ||
+                        !draftStore.saveConfirmed(account, formKey, encoded)
+                ) {
+                    if (ownsSave())
+                        session.update(submitEnabled = true, error = common.MutationNotSubmitted)
+                    return@launch
+                }
+                val coord = workspacesRepository.mutations(account)
+                coord.ready.first { it }
+                val existing = coord.currentCommand(commitKey)
+                if (
+                    existing.phase == WritePhase.UNCERTAIN || existing.phase == WritePhase.PENDING
+                ) {
+                    if (ownsSave()) {
+                        session.update(
+                            error =
+                                if (existing.phase == WritePhase.UNCERTAIN) common.MutationUncertain
+                                else common.MutationNotSubmitted,
+                        )
+                    }
+                    return@launch
+                }
+                // The coordinator marks the command as potentially sent before invoking send.
+                val submit =
+                    withTimeoutOrNull(RequestTimeoutMillis) {
+                        workspacesRepository.prepareFileCommit(
+                            account,
+                            route.owner,
+                            route.name,
+                            ref,
+                            path,
+                            sha,
+                            submittedText,
+                            headline.trim(),
+                            body,
+                        )
+                    } ?: throw WorkspacesTimeoutException()
+                if (!ownsSave()) return@launch
+                var capturedError: Exception? = null
+                val receipt =
+                    coord.submitCommand(
+                        key = commitKey,
+                        tags = tags,
+                        onConfirmed = {
+                            draftStore.removeIfUnchanged(account, draftKey, file)
+                            draftStore.removeIfUnchanged(account, legacyKey, submittedText)
+                            draftStore.removeIfUnchanged(account, formKey, encoded)
                     },
                     send = {
                         try {
-                            withTimeout(RequestTimeoutMillis) {
-                                workspacesRepository.commitFile(
+                                val blob =
+                                    withTimeoutOrNull(RequestTimeoutMillis) { submit() }
+                                        ?: throw WorkspacesTimeoutException()
+                                contentRepository.fileSaved(
                                     account,
                                     route.owner,
                                     route.name,
                                     ref,
                                     path,
-                                    sha,
-                                    submittedText,
-                                    headline.trim(),
-                                    body,
-                                ).also { blob ->
-                                    contentRepository.fileSaved(account, route.owner, route.name, ref, path,
-                                        RepositoryTextContent(text = submittedText, htmlUrl = htmlUrl, sha = blob, path = path))
-                                }
-                            }
-                        } catch (_: TimeoutCancellationException) {
-                            val timeout = WorkspacesTimeoutException()
-                            capturedError = timeout
-                            throw timeout
+                                    RepositoryTextContent(
+                                        text = submittedText,
+                                        htmlUrl = htmlUrl,
+                                        sha = blob,
+                                        path = path,
+                                    ),
+                                )
+                                blob
                         } catch (error: Exception) {
                             capturedError = error
                             throw error
@@ -914,25 +941,36 @@ internal class WorkspacesViewModel(
                     },
                     readBack = { null },
                 )
-            val cmd = receipt?.await() ?: coord.currentCommand(commitKey)
-            saving = false
-            if (!isCurrentAccount(account) || generation != accountGeneration || token != tokenStore.accessToken.value) return@launch
-            if (receipt != null && cmd.phase == WritePhase.IDLE) {
-                if (activeSession === session && activePath == path && draft == submittedText) {
-                    originalSource = submittedText
-                    session.update(source = submittedText, editable = false, submitting = false, submitEnabled = false, error = null)
+                val cmd = receipt?.await() ?: coord.currentCommand(commitKey)
+                if (!ownsSave()) return@launch
+                if (receipt != null && cmd.phase == WritePhase.IDLE) {
+                    session.update(editable = false, submitEnabled = false, error = null)
                     session.complete()
+                    mutableEvents.tryEmit(WorkspacesEvent.Saved)
+                    if (mutableUiState.value.ref == ref) {
+                        directoryCache.remove(ref to mutableUiState.value.path)
+                        loadDirectory(mutableUiState.value.path, ref, force = true)
+                    }
+                } else {
+                    val unknown = cmd.phase == WritePhase.UNCERTAIN
+                    session.update(
+                        submitEnabled = !unknown && cmd.phase != WritePhase.PENDING,
+                        error =
+                            if (unknown) common.MutationUncertain
+                            else
+                                capturedError?.writeErrorMessage()
+                                    ?: cmd.message
+                                    ?: common.MutationNotSubmitted,
+                    )
                 }
-                mutableEvents.tryEmit(WorkspacesEvent.Saved)
-                if (mutableUiState.value.ref == ref) {
-                    directoryCache.remove(ref to mutableUiState.value.path)
-                    loadDirectory(mutableUiState.value.path, ref, force = true)
-                }
-            } else if (activeSession === session) {
-                val unknown = cmd.phase == WritePhase.UNCERTAIN
-                session.update(submitting = false, submitEnabled = !unknown && cmd.phase != WritePhase.PENDING,
-                    error = if (unknown) CurrentAppStrings.current.Common.MutationUncertain else capturedError?.writeErrorMessage()
-                        ?: cmd.message ?: CurrentAppStrings.current.Common.MutationNotSubmitted)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (ownsSave())
+                    session.update(submitEnabled = true, error = error.writeErrorMessage())
+            } finally {
+                if (generation == accountGeneration) saving = false
+                session.update(submitting = false)
             }
         }
     }
@@ -950,10 +988,13 @@ internal class WorkspacesViewModel(
         return "$root/blob/${Uri.encode(ref, "/")}/${Uri.encode(path, "/")}"
     }
 
-    private fun cancelFileOpening() {
-        val job = fileJob
-        fileJob = null
-        job?.cancel()
+    private fun closeEditors() {
+        for ((session, job) in editors) {
+            job?.cancel()
+            session.complete()
+        }
+        editors.clear()
+        mutableUiState.value = mutableUiState.value.copy(pendingEditor = null)
     }
 
     private fun forgetWorkspace(error: Throwable) {
@@ -964,13 +1005,7 @@ internal class WorkspacesViewModel(
         prefetchJobs.clear()
         directoryCache.clear()
         branches.reset()
-        cancelFileOpening()
-        activeSession?.complete()
-        activeSession = null
-        activePath = null
-        activeSha = null
-        originalSource = ""
-        draft = ""
+        closeEditors()
         mutableUiState.value = WorkspacesUiState(repository = WorkspacesLoad.Error(error.readErrorMessage()))
     }
 

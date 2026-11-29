@@ -217,7 +217,9 @@ internal fun AppNavigationComponent.saveNavigation(session: String): Bundle? {
     if (session != navigationSessionId) return null
     val entries = ArrayList<Bundle>()
     for (entry in routeStack.value.value.items.drop(1).takeLast(24)) {
-        val args = entry.instance.route.arguments() ?: break
+        val route = entry.instance.route
+        val saved = if (route is WorkspacesRoute) route.routeForRestoration() else route
+        val args = saved.arguments() ?: break
         entries.add(args)
     }
     return bundleOf("session" to session, "tab" to mainTab.name).apply {

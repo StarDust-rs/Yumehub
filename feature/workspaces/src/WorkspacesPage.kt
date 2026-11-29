@@ -49,7 +49,7 @@ import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.CommitSummary
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.placeholders.PlaceholderTokens
 import moe.yumeyuka.yumehub.ui.component.placeholders.WorkspaceCommitPlaceholder
@@ -179,9 +179,10 @@ fun WorkspacesPage(
                         }
                 },
                 onOpenDirectory = { if (host.navigationEnabled) viewModel.openDirectory(it) },
-                onOpenFile = { path, name, submoduleGitUrl ->
-                    if (host.navigationEnabled) viewModel.openFile(path, name, submoduleGitUrl)
+                onOpenFile = { path, name ->
+                    if (host.navigationEnabled) viewModel.openFile(path, name)
                 },
+                onRetry = { if (host.navigationEnabled) viewModel.retry() },
             )
         },
     )
@@ -209,7 +210,8 @@ private fun ColumnScope.WorkspacesScreen(
     directoryScroll: LazyListState,
     onOpenCommitHistory: () -> Unit,
     onOpenDirectory: (String) -> Unit,
-    onOpenFile: (String, String, String?) -> Unit,
+    onOpenFile: (String, String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val directory = remember(branchEpoch, state.path) { branchEpoch to state.path }
     var previousDirectory by remember { mutableStateOf(directory) }
@@ -220,20 +222,14 @@ private fun ColumnScope.WorkspacesScreen(
     val frameHeight = remember { intArrayOf(0) }
     val failure =
         (state.repository as? WorkspacesLoad.Error) ?: (state.entries as? WorkspacesLoad.Error)
-    val offline = failure?.networkFailure == true
     val scrollingEnabled = LocalAppPageHost.current?.isCurrent != false
     if (failure != null) {
-        val modifier =
-            Modifier.weight(1f).verticalScroll(rememberScrollState(), enabled = scrollingEnabled)
-        if (offline) {
-            OfflineEmptyState(modifier = modifier)
-        } else {
-            EmptyState(
-                scene = EmptyScene.Inbox,
-                title = failure.message,
-                modifier = modifier,
-            )
-        }
+        ReadFailureState(
+            offline = failure.networkFailure,
+            message = failure.message,
+            retry = onRetry.takeIf { enabled },
+            modifier = Modifier.weight(1f),
+        )
         return
     }
     Column(
@@ -296,11 +292,11 @@ private fun ColumnScope.WorkspacesScreen(
                                     if (entry.directory) null
                                     else
                                         workspaceRelativeTime(state.updatedAt[entry.path], strings),
-                                enabled = enabled,
+                                enabled = enabled && !entry.submodule,
                                 showTopSeparator = index > 0,
                                 onClick = {
                                     if (entry.directory) onOpenDirectory(entry.path)
-                                    else onOpenFile(entry.path, entry.name, entry.submoduleGitUrl)
+                                    else onOpenFile(entry.path, entry.name)
                                 },
                             )
                         }
@@ -338,15 +334,6 @@ private fun CommitBlock(
             }
         }
     }
-}
-
-@Composable
-internal fun WorkspaceRetryRow(message: String, onRetry: () -> Unit) {
-    GlasmioListRow(
-        title = message,
-        detail = LocalAppStrings.current.Common.Retry,
-        onClick = onRetry,
-    )
 }
 
 @Composable

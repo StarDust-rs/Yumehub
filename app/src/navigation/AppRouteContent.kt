@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.arkivanov.decompose.router.stack.navigate
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
@@ -69,7 +70,7 @@ import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.floatingBottomInset
 import moe.yumeyuka.yumehub.ui.platform.LocalPageLinkHandler
-import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
+import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriOpener
 
 /**
  * 外壳提供给全部路由的环境。
@@ -119,7 +120,7 @@ internal class PageInteractionLocks(private val state: AppNavigationState) {
 @Composable
 internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
     val args = LocalNavigationShellArgs.current
-    val openInBrowser = rememberExternalUriHandler()
+    val openInBrowser = rememberExternalUriOpener()
     val latestArgs by rememberUpdatedState(args)
     val child = LocalRouteChild.current
     val tab = route.mainTab()
@@ -136,16 +137,15 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
     // 页面自身发起的跳转只要求仍在栈顶，避免事件回调早于锁释放的重组时被丢弃。
     val canNavigateBack: () -> Boolean = remember { { !latestArgs.component.state.locked } }
     val canNavigate: () -> Boolean = remember(isCurrent) { { isCurrent() } }
-    val openLink: (String) -> Unit =
+    val tryOpenLink: (String) -> Boolean =
         remember(child, navigator, openInBrowser) {
             { url ->
-                if (canNavigate()) {
-                    if (!latestArgs.component.openLink(url)) {
-                        openInBrowser(githubWebUri(url)?.toASCIIString() ?: url)
-                    }
-                }
+                canNavigate() &&
+                    (latestArgs.component.openLink(url) ||
+                        openInBrowser(githubWebUri(url)?.toASCIIString() ?: url))
             }
         }
+    val openLink: (String) -> Unit = remember(tryOpenLink) { { tryOpenLink(it) } }
     val openRoute: (AppRoute) -> Unit = { target -> if (canNavigate()) navigator.push(target) }
     val openRepository: (RepositoryDto) -> Unit = { repository ->
         repository.toRoute()?.let(openRoute)
@@ -251,6 +251,7 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                                 onEntered,
                             )
                     },
+                    onOpenWeb = { url -> canNavigateBack() && tryOpenLink(url) },
                 )
             ExploreTabRoute ->
                 ExplorePage(
@@ -468,6 +469,16 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                     },
                     onOpenWork = { owner, name, kind, number ->
                         openRoute(WorkDetailRoute(owner, name, kind, number))
+                    },
+                    onResolveKind = { kind ->
+                        if (canNavigate()) {
+                            navigator.navigation.navigate { entries ->
+                                if (entries.lastOrNull()?.route !== route) entries
+                                else
+                                    entries.dropLast(1) +
+                                        RouteEntry(route.copy(kind = kind, title = null))
+                            }
+                        }
                     },
                 )
             else -> Unit

@@ -75,11 +75,9 @@ internal class CommitHistoryViewModel(
     }
 
     fun retry() {
-        if (mutableUiState.value.error != null || mutableUiState.value.commits.isEmpty()) {
-            loadFirstPage()
-        } else {
-            loadMore()
-        }
+        val state = mutableUiState.value
+        if (state.loading || state.loadingMore) return
+        if (state.error != null) loadFirstPage() else if (state.loadMoreError != null) loadMore()
     }
 
     fun loadBranches() {

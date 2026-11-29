@@ -1,6 +1,7 @@
 package moe.yumeyuka.yumehub.feature.workspaces
 
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,15 +19,16 @@ import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
 import moe.yumeyuka.yumehub.ui.component.PagingSlotKeys
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.cardItemMotion
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingCard
 import moe.yumeyuka.yumehub.ui.component.placeholders.WorkspaceCommitPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
-import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
+import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -94,8 +96,13 @@ fun CommitHistoryPage(owner: String, name: String, ref: String) {
             )
         },
     ) {
-        commitHistoryItems(state, commitKeys, strings, viewModel::retry, viewModel::loadMore) { oid
-            ->
+        commitHistoryItems(
+            state,
+            commitKeys,
+            strings,
+            onRetry = { if (host.navigationEnabled) viewModel.retry() },
+            onLoadMore = viewModel::loadMore,
+        ) { oid ->
             if (host.navigationEnabled) open("https://github.com/$owner/$name/commit/$oid")
         }
     }
@@ -123,21 +130,17 @@ private fun LazyListScope.commitHistoryItems(
     onOpenCommit: (String) -> Unit,
 ) {
     if (!state.hasSnapshot && state.error != null) {
-        item(key = "commit-history-offline") {
-            if (state.error.networkFailure) {
-                OfflineEmptyState(modifier = Modifier.fillParentMaxHeight())
-            } else {
-                EmptyState(
-                    scene = EmptyScene.Inbox,
-                    title = state.error.message,
-                    modifier = Modifier.fillParentMaxHeight(),
-                )
-            }
+        item(key = "commit-history-error") {
+            ReadFailureState(
+                offline = state.error.networkFailure,
+                message = state.error.message,
+                retry = onRetry.takeIf { LocalAppPageHost.current?.navigationEnabled == true },
+                modifier = Modifier.fillParentMaxHeight(),
+            )
         }
         return
     }
     when {
-        state.error != null && state.commits.isEmpty() -> Unit
         state.hasSnapshot && state.commits.isEmpty() ->
             item(key = "commit-history-empty") {
                 EmptyState(
@@ -147,29 +150,29 @@ private fun LazyListScope.commitHistoryItems(
                 )
             }
         else ->
-            commitKeys.forEachIndexed { index, key ->
-                item(key = key, contentType = "commit-history-card") {
-                    val commit = state.commits.getOrNull(index)
-                    LoadingCard(
-                        loading = commit == null,
-                        modifier = cardItemMotion(),
-                        placeholder = { WorkspaceCommitPlaceholder() },
-                    ) {
-                        if (commit != null)
-                            WorkspaceCommitCard(
-                                commit = commit,
-                                strings = strings,
-                                onClick = commit.oid?.let { oid -> { onOpenCommit(oid) } },
-                            )
-                    }
+            itemsIndexed(
+                commitKeys,
+                key = { _, key -> key },
+                contentType = { _, _ -> "commit-history-card" },
+            ) { index, _ ->
+                val commit = state.commits.getOrNull(index)
+                LoadingCard(
+                    loading = commit == null,
+                    modifier = cardItemMotion(),
+                    placeholder = { WorkspaceCommitPlaceholder() },
+                ) {
+                    if (commit != null)
+                        WorkspaceCommitCard(
+                            commit = commit,
+                            strings = strings,
+                            onClick = commit.oid?.let { oid -> { onOpenCommit(oid) } },
+                        )
                 }
             }
     }
-    val failure = state.loadMoreError
+    val failure = state.error?.message ?: state.loadMoreError
     if (failure != null) {
-        item(key = "commit-history-retry") {
-            GlasmioGroupedList { WorkspaceRetryRow(failure, onRetry) }
-        }
+        item(key = "commit-history-retry") { ReadFailureRow(failure, onRetry) }
     } else if (state.commits.isNotEmpty() && state.hasMore && !state.loadingMore) {
         item(key = "commit-history-load-more") {
             GlasmioGroupedList {

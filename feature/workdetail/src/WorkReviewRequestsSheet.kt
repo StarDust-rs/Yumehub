@@ -25,6 +25,7 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
 import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
 import moe.yumeyuka.yumehub.ui.component.SectionHeader
 import moe.yumeyuka.yumehub.ui.component.placeholders.TextPlaceholder
@@ -126,7 +127,7 @@ internal fun WorkReviewRequestsSheet(
             if (editor.editable && (!editor.hasReviewerCandidates || editor.nextCursor != null)) {
                 item("review-candidates-page") {
                     if (editor.moreFailed) {
-                        GlasmioListRow(title = locale.Common.Retry, onClick = { viewModel?.more() })
+                        ReadFailureRow(strings.LoadFailed) { viewModel?.more() }
                     } else {
                         LaunchedEffect(editor.query, editor.nextCursor) { viewModel?.more() }
                         TextPlaceholder(Modifier.padding(16.dp), fraction = 0.45f)

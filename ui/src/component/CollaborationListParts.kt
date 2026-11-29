@@ -69,13 +69,13 @@ fun LazyListScope.pagingRetryFooter(
 ) {
     if (slots.accessDeniedError != null) return
     val loads = slots.items.loadState
-    if (
+    val loadFailed =
         includeLoadErrors &&
             slots.snapshot.isNotEmpty() &&
             (loads.refresh is LoadState.Error ||
                 loads.append is LoadState.Error ||
                 loads.prepend is LoadState.Error)
-    ) {
+    if (loadFailed) {
         item(key = "$key:load") {
             pagingStatusRow(
                 LocalAppStrings.current.Activity.LoadFailed,
@@ -83,7 +83,8 @@ fun LazyListScope.pagingRetryFooter(
             )
         }
     }
-    if (slots.snapshot.isEmpty() && !slots.isEmptyResult) return
+    // A footer status needs readable rows to keep, and one surface per failure is enough.
+    if (slots.snapshot.isEmpty() || loadFailed) return
     when (revalidation) {
         RevalidationState.Idle -> Unit
         RevalidationState.Checking ->

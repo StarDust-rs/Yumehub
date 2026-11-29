@@ -46,8 +46,8 @@ import moe.yumeyuka.yumehub.data.api.dto.MilestoneOptionDto
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.ChoiceSheet
 import moe.yumeyuka.yumehub.ui.component.AppIcon
-import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
 import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.replaceFormText
 import moe.yumeyuka.yumehub.ui.component.placeholders.TitleRowPlaceholder
@@ -421,9 +421,6 @@ internal fun WorkCreationSheet(
             }
         }
     }
-    if (assigneesVisible && assigneePicker.failed) {
-        LoadFailureToast(Unit, strings.WorkDetail.PropertyLoadFailed)
-    }
     val visibleAssignees =
         (assigneePicker.assignees + draftAssignees).distinctBy(AssigneeOptionDto::id)
     SearchSelectionSheet(
@@ -448,14 +445,7 @@ internal fun WorkCreationSheet(
         when {
             assigneePicker.loading && visibleAssignees.isEmpty() -> Unit
             assigneePicker.failed && visibleAssignees.isEmpty() ->
-                item {
-                    GlasmioGroupedList {
-                        GlasmioListRow(
-                            title = strings.Common.Retry,
-                            onClick = onAssigneeRetry,
-                        )
-                    }
-                }
+                item { ReadFailureRow(strings.Activity.LoadFailed, onAssigneeRetry) }
             !assigneePicker.loading && visibleAssignees.isEmpty() && !assigneePicker.hasMore ->
                 item {
                     GlasmioGroupedList {
@@ -499,12 +489,7 @@ internal fun WorkCreationSheet(
                 }
                 if (assigneePicker.failed && visibleAssignees.isNotEmpty()) {
                     item(key = "assignee-retry") {
-                        GlasmioGroupedList {
-                            GlasmioListRow(
-                                title = strings.Common.Retry,
-                                onClick = onAssigneeRetry,
-                            )
-                        }
+                        ReadFailureRow(strings.Activity.LoadFailed, onAssigneeRetry)
                     }
                 }
             }

@@ -52,6 +52,8 @@ import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.GithubBrandIcon
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
 import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.SectionHeader
@@ -102,7 +104,6 @@ internal fun WorkInfoSheet(
             onDismiss()
         }
     }
-    if (state.failed) LoadFailureToast(Unit, strings.PropertyLoadFailed)
     if (state.saveFailed) LoadFailureToast(Unit, strings.PropertySaveFailed)
     // 保存写回在后台继续，弹窗提交期间不再禁止关闭与交互。
     AppBottomSheet(
@@ -247,7 +248,6 @@ internal fun WorkPropertySheet(
             viewModel.edit(property)
         }
     }
-    if (state.failed) LoadFailureToast(Unit, strings.PropertyLoadFailed)
     if (state.saveFailed) LoadFailureToast(Unit, strings.PropertySaveFailed)
     WorkPropertySelectionSheet(
         state,
@@ -314,22 +314,20 @@ private fun WorkInfoSections(
         }
     }
     val value = state.value
-    if (state.failed && value != null) GlasmioGroupedList { WorkSheetRetry(viewModel::retry) }
     if (value == null) {
         if (!state.failed) {
             workInfoPlaceholders(kind, strings)
         } else {
-            GlasmioGroupedList {
-                GlasmioListRow(
-                    title = LocalAppStrings.current.Common.Retry,
-                    subtitle = strings.PropertyLoadFailed,
-                    showTopSeparator = false,
-                    onClick = viewModel::retry,
-                )
-            }
+            ReadFailureState(
+                offline = false,
+                message = strings.PropertyLoadFailed,
+                retry = viewModel::retry,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         return
     }
+    if (state.failed) ReadFailureRow(strings.PropertyLoadFailed, viewModel::retry)
     val milestone = state.valuesFor(WorkProperty.Milestone).singleOrNull()?.title
     WorkEditableSection(
         title = strings.Milestone,
@@ -373,11 +371,7 @@ private fun WorkInfoSections(
 
 @Composable
 private fun WorkSheetRetry(onRetry: () -> Unit) {
-    GlasmioListRow(
-        title = LocalAppStrings.current.Common.Retry,
-        subtitle = LocalAppStrings.current.WorkDetail.PropertyLoadFailed,
-        onClick = onRetry,
-    )
+    ReadFailureRow(LocalAppStrings.current.WorkDetail.PropertyLoadFailed, onRetry)
 }
 
 @Composable
@@ -694,12 +688,6 @@ private fun WorkPropertySelectionSheet(
     val editor = live ?: retained
     val strings = LocalAppStrings.current.WorkDetail
     if (state.saveFailed) LoadFailureToast(Unit, strings.PropertySaveFailed)
-    if (editor?.failed == true || editor?.needsReconcile == true || editor?.moreFailed == true) {
-        LoadFailureToast(
-            Unit,
-            if (editor.needsReconcile) strings.PropertySaveFailed else strings.PropertyLoadFailed,
-        )
-    }
     SearchSelectionSheet(
         // visible 保持 true 直到收起动画结束：动画完成后 onDismissRequest 才触发，
         // 由那里清空 retained 与调用方状态，收起期间内容用快照渲染。
@@ -733,14 +721,12 @@ private fun WorkPropertySelectionSheet(
         if (editor == null) {
             if (state.failed && state.value == null) {
                 item(key = "work-property-load-retry") {
-                    GlasmioGroupedList {
-                        GlasmioListRow(
-                            title = LocalAppStrings.current.Common.Retry,
-                            subtitle = strings.PropertyLoadFailed,
-                            showTopSeparator = false,
-                            onClick = { viewModel?.retry() },
-                        )
-                    }
+                    ReadFailureState(
+                        offline = false,
+                        message = strings.PropertyLoadFailed,
+                        retry = { viewModel?.retry() },
+                        modifier = Modifier.fillParentMaxHeight(0.65f),
+                    )
                 }
             }
             return@SearchSelectionSheet

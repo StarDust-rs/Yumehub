@@ -38,8 +38,11 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.LazyGroupedRow
 import moe.yumeyuka.yumehub.ui.component.PagingSlotKeys
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
 import moe.yumeyuka.yumehub.ui.component.formatRelativeTime
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReleaseVersionPlaceholder
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
@@ -89,8 +92,11 @@ internal fun ReleaseVersionSheet(
             }
         }
     val failure =
-        (pages?.loadState?.refresh as? LoadState.Error)
-            ?: (pages?.loadState?.append as? LoadState.Error)
+        (pages?.loadState?.refresh as? LoadState.Error)?.error
+            ?: (pages?.loadState?.append as? LoadState.Error)?.error
+    val retry: () -> Unit = {
+        if (slots?.accessDeniedError != null) pages?.refresh() else pages?.retry()
+    }
     val initialLoading =
         pages == null ||
             (slots?.snapshot.isNullOrEmpty() &&
@@ -113,7 +119,11 @@ internal fun ReleaseVersionSheet(
         onConfirm = onDismiss,
         showConfirm = false,
     ) { finish ->
-        if (revalidationState is RevalidationState.Failed) {
+        if (
+            revalidationState is RevalidationState.Failed &&
+                failure == null &&
+                !snapshot.isNullOrEmpty()
+        ) {
             item(key = "release-versions-sync-failed") {
                 GlasmioGroupedList {
                     GlasmioListRow(
@@ -144,47 +154,47 @@ internal fun ReleaseVersionSheet(
                 visible && query.isEmpty() && match != null && match.index < (pages?.itemCount ?: 0)
             )
                 pages?.get(match.index)
-            LazyGroupedRow(index, size) {
-                LoadingContent(
-                    loading = match == null && (initialLoading || appending && failure == null),
-                    placeholder = { ReleaseVersionPlaceholder(index > 0) },
-                ) {
-                    when {
-                        match != null -> {
-                            val version = match.value
-                            ReleaseVersionRow(
-                                version = version,
-                                selected = version.id == selectedId,
-                                showTopSeparator = index > 0,
-                                onClick = { finish { onSelect(version) } },
-                            )
+            if (match == null && failure != null && matches.isEmpty()) {
+                ReadFailureState(
+                    offline = failure.isEmptyStateNetworkFailure(),
+                    message = strings.Release.LoadFailed,
+                    retry = retry,
+                    modifier = Modifier.fillParentMaxHeight(0.65f),
+                )
+            } else {
+                LazyGroupedRow(index, size) {
+                    LoadingContent(
+                        loading = match == null && (initialLoading || appending && failure == null),
+                        placeholder = { ReleaseVersionPlaceholder(index > 0) },
+                    ) {
+                        when {
+                            match != null -> {
+                                val version = match.value
+                                ReleaseVersionRow(
+                                    version = version,
+                                    selected = version.id == selectedId,
+                                    showTopSeparator = index > 0,
+                                    onClick = { finish { onSelect(version) } },
+                                )
+                            }
+                            failure != null -> ReadFailureRow(strings.Release.LoadFailed, retry)
+                            canLoadMore ->
+                                GlasmioListRow(
+                                    title = strings.Activity.LoadMoreItems,
+                                    showTopSeparator = matches.isNotEmpty(),
+                                    showDisclosure = false,
+                                    onClick = {
+                                        if (pages.itemCount > 0) pages[pages.itemCount - 1]
+                                    },
+                                )
+                            else ->
+                                GlasmioListRow(
+                                    title =
+                                        if (query.isEmpty()) strings.Release.Empty
+                                        else strings.Release.NoMatchingVersions,
+                                    showTopSeparator = false,
+                                )
                         }
-                        failure != null ->
-                            GlasmioListRow(
-                                title = strings.Markdown.Retry,
-                                showTopSeparator = matches.isNotEmpty(),
-                                showDisclosure = false,
-                                onClick = {
-                                    if (slots?.accessDeniedError != null) pages?.refresh()
-                                    else pages?.retry()
-                                },
-                            )
-                        canLoadMore ->
-                            GlasmioListRow(
-                                title = strings.Activity.LoadMoreItems,
-                                showTopSeparator = matches.isNotEmpty(),
-                                showDisclosure = false,
-                                onClick = {
-                                    if (pages.itemCount > 0) pages[pages.itemCount - 1]
-                                },
-                            )
-                        else ->
-                            GlasmioListRow(
-                                title =
-                                    if (query.isEmpty()) strings.Release.Empty
-                                    else strings.Release.NoMatchingVersions,
-                                showTopSeparator = false,
-                            )
                     }
                 }
             }

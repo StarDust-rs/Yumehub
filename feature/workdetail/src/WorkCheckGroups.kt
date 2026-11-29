@@ -1,9 +1,11 @@
 package moe.yumeyuka.yumehub.feature.workdetail
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -12,9 +14,11 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.data.repository.RevalidationState
 import moe.yumeyuka.yumehub.data.repository.invalidatesCachedContent
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.ListSection
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.WorkflowRow
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
 import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
@@ -51,20 +55,24 @@ internal fun WorkCheckGroups(
         val snapshot = slots.snapshot
         val groups = remember(snapshot) { snapshot.filterNotNull().groupBy { it.suiteId } }
         val loads = pages.loadState
+        val validationFailure = (revalidation as? RevalidationState.Failed)?.error
         val failure =
-            loads.refresh as? LoadState.Error
-                ?: loads.append as? LoadState.Error
-                ?: loads.prepend as? LoadState.Error
-        LoadFailureToast(failure, strings.Activity.LoadFailed)
-        if (revalidation is RevalidationState.Failed) {
-            GlasmioGroupedList {
-                GlasmioListRow(
-                    title = strings.Common.CacheSyncFailed,
-                    detail = strings.Common.Retry,
-                    showDisclosure = false,
-                    onClick = { viewModel.retryChecksRevalidation(head) },
-                )
-            }
+            slots.accessDeniedError
+                ?: (loads.refresh as? LoadState.Error)?.error
+                ?: (loads.append as? LoadState.Error)?.error
+                ?: (loads.prepend as? LoadState.Error)?.error
+        val retry =
+            if (failure != null && failure === validationFailure) {
+                { viewModel.retryChecksRevalidation(head) }
+            } else pages::retry
+        if (failure != null && snapshot.isEmpty()) {
+            ReadFailureState(
+                offline = failure.isEmptyStateNetworkFailure(),
+                message = strings.Activity.LoadFailed,
+                retry = retry,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return@key
         }
 
         if (
@@ -121,21 +129,23 @@ internal fun WorkCheckGroups(
                     loads.append is LoadState.Loading ||
                     loads.prepend is LoadState.Loading)
         val hasMore = groups.isNotEmpty() && !loads.append.endOfPaginationReached
+        val syncFailure = validationFailure?.takeIf { !it.invalidatesCachedContent() }
         SkeletonSwap(
             loading = loading,
             placeholder = { GlasmioGroupedList { ListRowPlaceholder() } },
         ) {
             when {
-                failure != null ->
-                    GlasmioGroupedList {
-                        GlasmioListRow(title = strings.Common.Retry, onClick = pages::retry)
-                    }
+                failure != null -> ReadFailureRow(strings.Activity.LoadFailed, retry)
                 hasMore ->
                     GlasmioGroupedList {
                         GlasmioListRow(
                             title = strings.Activity.LoadMoreItems,
                             onClick = { if (pages.itemCount > 0) pages[pages.itemCount - 1] },
                         )
+                    }
+                syncFailure != null && snapshot.isNotEmpty() ->
+                    ReadFailureRow(strings.Common.CacheSyncFailed) {
+                        viewModel.retryChecksRevalidation(head)
                     }
             }
         }

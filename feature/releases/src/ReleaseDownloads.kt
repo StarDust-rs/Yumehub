@@ -119,7 +119,10 @@ internal fun LazyListScope.releaseDownloads(
             val strings = LocalAppStrings.current
             LazyGroupedRow(slots.size, assetRows) {
                 GlasmioListRow(
-                    title = strings.Release.AssetsLoadFailed,
+                    title =
+                        if (pageFailure || slots.accessDeniedError != null)
+                            strings.Release.AssetsLoadFailed
+                        else strings.Common.CacheSyncFailed,
                     detail = strings.Common.Retry,
                     enabled = host.navigationEnabled,
                     showTopSeparator = slots.size > 0,

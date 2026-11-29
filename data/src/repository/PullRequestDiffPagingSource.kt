@@ -11,9 +11,14 @@ import moe.yumeyuka.yumehub.data.api.dto.PullRequestFileDto
 
 /** 页码只用于现有 Paging registry；请求边界始终来自服务端 cursor。 */
 internal class PullRequestDiffPagingSource(
-    private val context: PagingContext,
+    private val ensureCurrent: () -> Unit,
     private val requestPage: suspend (String?) -> GithubDiffPage,
 ) : PagingSource<Int, PullRequestFileDto>() {
+    constructor(
+        context: PagingContext,
+        requestPage: suspend (String?) -> GithubDiffPage,
+    ) : this(context::ensureCurrent, requestPage)
+
     private val loads = Mutex()
     private val cursors = mutableMapOf<Int, String?>(1 to null)
     private val paths = mutableMapOf<String, Int>()
@@ -23,14 +28,14 @@ internal class PullRequestDiffPagingSource(
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, PullRequestFileDto> =
         loads.withLock {
             try {
-                context.ensureCurrent()
+                ensureCurrent()
                 val pageNumber = params.key ?: 1
                 if (pageNumber !in cursors || pageNumber > MaxDiffPages) {
                     throw GithubDiffException()
                 }
                 val page = requestPage(cursors[pageNumber])
                 currentCoroutineContext().ensureActive()
-                context.ensureCurrent()
+                ensureCurrent()
                 val currentRevision = page.baseCommitOid to page.headCommitOid
                 if (revision != null && revision != currentRevision) {
                     throw WorkDetailReviewChangedException()

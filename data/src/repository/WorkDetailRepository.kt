@@ -744,7 +744,7 @@ class WorkDetailRepository(
     }
 }
 
-class WorkDetailTypeMismatchException : Exception()
+class WorkDetailTypeMismatchException(val actualKind: CollaborationKind? = null) : Exception()
 
 class WorkDetailReviewChangedException : Exception()
 

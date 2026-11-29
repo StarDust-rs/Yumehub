@@ -47,7 +47,7 @@ class MyRepositoriesRepository(
                 tags = setOf(CacheTag(DataDomain.Repositories, "my-repositories")),
             )
         return resource
-            .await(force) {
+            .awaitWhileNeeded(force) {
                 val affiliations =
                     when (type) {
                         "owner" -> listOf("OWNER")
@@ -113,7 +113,7 @@ class MyRepositoriesRepository(
                 ListSerializer(RepositoryDto.serializer()),
                 tags = setOf(CacheTag(DataDomain.Repositories, "my-repositories")),
             )
-            .await(force) {
+            .awaitWhileNeeded(force) {
                 buildList {
                     val session = session(account)
                     val cursors = mutableSetOf<String>()

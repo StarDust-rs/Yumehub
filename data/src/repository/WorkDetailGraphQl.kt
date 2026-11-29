@@ -215,11 +215,8 @@ internal class WorkDetailGraphQl(
         val data = session.execute(DetailQuery, variables())
         val repo = data.graphObject("repository")
         val node = repo.graphObject("issueOrPullRequest")
-        val type = node.graphRequiredText("__typename")
-        if (type != if (kind == CollaborationKind.Issue) "Issue" else "PullRequest") {
-            throw WorkDetailTypeMismatchException()
-        }
-        val isPull = type == "PullRequest"
+        node.requireWorkDetailKind(kind, number)
+        val isPull = kind == CollaborationKind.PullRequest
         val labels = linkedMapOf<String, CollaborationLabelDto>()
         var connection = node.graphObject("labels")
         var after: String? = null
@@ -753,6 +750,20 @@ private fun JsonObject.databaseId(): Long =
 private fun JsonObject.requireNode(id: String): JsonObject {
     if (graphRequiredText("id") != id) throw GithubPageException()
     return this
+}
+
+internal fun JsonObject.requireWorkDetailKind(kind: CollaborationKind, number: Int) {
+    val actual =
+        when (graphRequiredText("__typename")) {
+            "Issue" -> CollaborationKind.Issue
+            "PullRequest" -> CollaborationKind.PullRequest
+            else -> throw WorkDetailTypeMismatchException()
+        }
+    if (requiredInt("number") != number) throw WorkDetailTypeMismatchException()
+    if (actual != kind) {
+        graphRequiredText("id")
+        throw WorkDetailTypeMismatchException(actual)
+    }
 }
 
 private fun JsonObject.requiredInt(key: String): Int =

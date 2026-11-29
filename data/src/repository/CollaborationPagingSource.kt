@@ -47,13 +47,9 @@ private class CollaborationPagingSource<T : Any, R : Any>(
                 val initial = snapshot?.initialPage(CollaborationPageSize)
                 if (initial != null) {
                     if (!initial.isFresh()) {
-                        snapshot.context?.revalidate(this) {
-                            val updated =
-                                loadNetwork(1, backwards = false, force = true, saveFirst = false)
-                            snapshot.save(updated)
-                            initial != updated.copy(updatedAt = initial.updatedAt)
+                        snapshot.revalidateInBackground(this, initial) {
+                            loadNetwork(1, backwards = false, force = true, saveFirst = false)
                         }
-                        if (invalid) return LoadResult.Invalid()
                     }
                     return pageResult(initial)
                 }
@@ -64,6 +60,7 @@ private class CollaborationPagingSource<T : Any, R : Any>(
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
+            snapshot?.discardDenied(error)
             LoadResult.Error(error)
         }
     }
@@ -106,11 +103,7 @@ private class CollaborationPagingSource<T : Any, R : Any>(
 
     private suspend fun request(page: Int): PagingSnapshotPage<T> {
         val response = requestPage(page, CollaborationPageSize)
-        if (!response.isSuccessful) {
-            val error = HttpException(response)
-            snapshot?.discardDenied(error)
-            throw error
-        }
+        if (!response.isSuccessful) throw HttpException(response)
         currentCoroutineContext().ensureActive()
         return PagingSnapshotPage(
             items = response.body().orEmpty(),

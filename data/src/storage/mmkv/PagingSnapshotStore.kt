@@ -22,6 +22,7 @@ data class PagingSnapshotPage<T>(
     val requestCursor: String? = null,
     val nextCursor: String? = null,
     val boundaryInvalid: Boolean = false,
+    val pageCursors: Map<Int, String?> = emptyMap(),
 ) {
     fun isFresh(now: Long = System.currentTimeMillis()): Boolean =
         !boundaryInvalid && updatedAt > 0L && now - updatedAt in 0 until DataFreshness.ActiveMillis

@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import moe.yumeyuka.yumehub.data.api.GitHubGraphQlApi
 import moe.yumeyuka.yumehub.data.api.dto.GraphQlRequest
+import moe.yumeyuka.yumehub.data.api.dto.GraphQlResponse
 import moe.yumeyuka.yumehub.data.api.dto.PullRequestFileDto
 import moe.yumeyuka.yumehub.data.api.dto.StructuredDiffDto
 import moe.yumeyuka.yumehub.data.api.dto.StructuredDiffLineDto
@@ -112,8 +113,7 @@ class GithubDiffRepository(
         val response = api.execute(GraphQlRequest(query, variables))
         currentCoroutineContext().ensureActive()
         checkSession(session)
-        if (response.errors.isNotEmpty()) throw GithubDiffException()
-        return response.data as? JsonObject ?: throw GithubDiffException()
+        return response.requireDiffData()
     }
 
     private data class Session(val account: String, val generation: Long, val token: String)
@@ -126,6 +126,11 @@ internal data class GithubDiffPage(
     val headCommitOid: String,
     val nextCursor: String?,
 )
+
+internal fun GraphQlResponse.requireDiffData(): JsonObject {
+    if (errors.isNotEmpty()) throw GithubPageException(errors = errors)
+    return data as? JsonObject ?: throw GithubDiffException()
+}
 
 class GithubDiffException : Exception()
 

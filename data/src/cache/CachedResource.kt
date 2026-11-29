@@ -71,6 +71,19 @@ internal constructor(
     suspend fun await(force: Boolean = false, loader: suspend () -> T): T =
         start(force, observed = false) { RemoteFetch.Fresh(loader()) }.await()
 
+    /** A paging read can share the request, but does not keep it alive after leaving. */
+    internal suspend fun awaitWhileNeeded(force: Boolean, loader: suspend () -> T): T {
+        repository.locked { observers++ }
+        try {
+            return start(force, observed = true) { RemoteFetch.Fresh(loader()) }.await()
+        } finally {
+            repository.locked {
+                observers--
+                if (observers == 0 && requestObserved) cancelRequest()
+            }
+        }
+    }
+
     /**
      * 绑定收集者生命周期的查询：收集开始即走缓存优先，只有数据变化才发出新状态。 最后一个收集者离开时，若在途请求只由观察者发起则取消它，关闭页面后不再等待网络；
      * 已被仓库或其他调用方加入的请求继续完成并写入缓存。

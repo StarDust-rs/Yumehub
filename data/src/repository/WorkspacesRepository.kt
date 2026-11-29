@@ -96,8 +96,8 @@ class WorkspacesRepository(
 ) {
     suspend fun mutations(account: String): MutationCoordinator = cache.mutations(account)
 
-    /** 在同一个目标提交上检查原始 blob，再通过 expectedHeadOid 拒绝并发推送。 */
-    suspend fun commitFile(
+    /** Resolve the baseline before the caller marks the mutation as possibly sent. */
+    suspend fun prepareFileCommit(
         account: String,
         owner: String,
         name: String,
@@ -107,69 +107,20 @@ class WorkspacesRepository(
         text: String,
         headline: String,
         body: String,
-    ): String {
-        require(ref.startsWith("refs/heads/") && ref.length > 11 && isRepositoryContentPath(path))
-        require(headline.isNotBlank() && headline.none { it == '\n' || it == '\r' })
+    ): suspend () -> String {
         val session = GithubGraphQlSession(api, tokens, account)
-        val base =
-            session
-                .execute(
-                    """query WorkspaceEditBase(${'$'}owner:String!,${'$'}name:String!,${'$'}ref:String!,${'$'}path:String!) {
-                repository(owner:${'$'}owner,name:${'$'}name) { ref(qualifiedName:${'$'}ref) {
-                    target { ... on Commit { oid file(path:${'$'}path) { oid type } } }
-                } }
-            }""",
-                    buildJsonObject {
-                        put("owner", owner)
-                        put("name", name)
-                        put("ref", ref)
-                        put("path", path)
-                    },
-                )
-                .graphObject("repository")["ref"]
-                as? JsonObject ?: throw WorkspaceFileConflict()
-        val commit = base.graphObject("target")
-        val entry = commit["file"] as? JsonObject
-        if (entry?.graphText("oid") != originalBlob || entry.graphText("type") != "blob") {
-            throw WorkspaceFileConflict()
+        return prepareWorkspaceFileCommit(
+            owner,
+            name,
+            ref,
+            path,
+            originalBlob,
+            text,
+            headline,
+            body,
+        ) { query, variables, write ->
+            session.execute(query, variables, write = write)
         }
-        val addition = buildJsonObject {
-            put("path", path)
-            put("contents", kotlin.io.encoding.Base64.Default.encode(text.toByteArray()))
-        }
-        val input = buildJsonObject {
-            put(
-                "branch",
-                buildJsonObject {
-                    put("repositoryNameWithOwner", "$owner/$name")
-                    put("branchName", ref.removePrefix("refs/heads/"))
-                },
-            )
-            put("expectedHeadOid", commit.graphRequiredText("oid"))
-            put(
-                "message",
-                buildJsonObject {
-                    put("headline", headline)
-                    if (body.isNotBlank()) put("body", body)
-                },
-            )
-            put("fileChanges", buildJsonObject { put("additions", JsonArray(listOf(addition))) })
-        }
-        return session
-            .execute(
-                """mutation CreateCommitOnBranch(${'$'}input:CreateCommitOnBranchInput!,${'$'}path:String!) {
-                createCommitOnBranch(input:${'$'}input) { commit { oid file(path:${'$'}path) { oid } } }
-            }""",
-                buildJsonObject {
-                    put("input", input)
-                    put("path", path)
-                },
-                write = true,
-            )
-            .graphObject("createCommitOnBranch")
-            .graphObject("commit")
-            .graphObject("file")
-            .graphRequiredText("oid")
     }
 
     suspend fun loadBranchChoices(
@@ -922,6 +873,82 @@ class WorkspacesRepository(
     }
 }
 
+internal suspend fun prepareWorkspaceFileCommit(
+    owner: String,
+    name: String,
+    ref: String,
+    path: String,
+    originalBlob: String,
+    text: String,
+    headline: String,
+    body: String,
+    execute: suspend (String, JsonObject, Boolean) -> JsonObject,
+): suspend () -> String {
+    require(ref.startsWith("refs/heads/") && ref.length > 11 && isRepositoryContentPath(path))
+    require(headline.isNotBlank() && headline.none { it == '\n' || it == '\r' })
+    val base =
+        execute(
+                """query WorkspaceEditBase(${'$'}owner:String!,${'$'}name:String!,${'$'}ref:String!,${'$'}path:String!) {
+                repository(owner:${'$'}owner,name:${'$'}name) { ref(qualifiedName:${'$'}ref) {
+                    target { ... on Commit { oid file(path:${'$'}path) { oid type } } }
+                } }
+            }""",
+                buildJsonObject {
+                    put("owner", owner)
+                    put("name", name)
+                    put("ref", ref)
+                    put("path", path)
+                },
+                false,
+            )
+            .graphObject("repository")["ref"]
+            as? JsonObject ?: throw WorkspaceFileConflict()
+    val commit = base.graphObject("target")
+    val entry = commit["file"] as? JsonObject
+    if (entry?.graphText("oid") != originalBlob || entry.graphText("type") != "blob") {
+        throw WorkspaceFileConflict()
+    }
+    val addition = buildJsonObject {
+        put("path", path)
+        put("contents", kotlin.io.encoding.Base64.Default.encode(text.toByteArray()))
+    }
+    val input = buildJsonObject {
+        put(
+            "branch",
+            buildJsonObject {
+                put("repositoryNameWithOwner", "$owner/$name")
+                put("branchName", ref.removePrefix("refs/heads/"))
+            },
+        )
+        put("expectedHeadOid", commit.graphRequiredText("oid"))
+        put(
+            "message",
+            buildJsonObject {
+                put("headline", headline)
+                if (body.isNotBlank()) put("body", body)
+            },
+        )
+        put("fileChanges", buildJsonObject { put("additions", JsonArray(listOf(addition))) })
+    }
+    val variables = buildJsonObject {
+        put("input", input)
+        put("path", path)
+    }
+    return {
+        execute(
+                """mutation CreateCommitOnBranch(${'$'}input:CreateCommitOnBranchInput!,${'$'}path:String!) {
+                createCommitOnBranch(input:${'$'}input) { commit { oid file(path:${'$'}path) { oid } } }
+            }""",
+                variables,
+                true,
+            )
+            .graphObject("createCommitOnBranch")
+            .graphObject("commit")
+            .graphObject("file")
+            .graphRequiredText("oid")
+    }
+}
+
 internal fun parseWorkspaceDirectory(entries: JsonArray, path: String): List<WorkspaceEntry> {
     val names = mutableSetOf<String>()
     val rows = ArrayList<Pair<String, WorkspaceEntry>>(entries.size)
@@ -929,14 +956,15 @@ internal fun parseWorkspaceDirectory(entries: JsonArray, path: String): List<Wor
         val entry = element as? JsonObject ?: continue
         val name = entry.string("name") ?: continue
         if (!names.add(name)) continue
-        val submodule = entry.nested("submodule")?.string("gitUrl")
+        val type = entry.string("type")
+        val submodule = entry.nested("submodule")
         val row =
             WorkspaceEntry(
                 name = name,
                 path = if (path.isEmpty()) name else "$path/$name",
-                directory = entry.string("type") == "tree",
-                submodule = submodule != null,
-                submoduleGitUrl = submodule,
+                directory = type == "tree",
+                submodule = type == "commit" || submodule != null,
+                submoduleGitUrl = submodule?.string("gitUrl"),
             )
         rows.add(name.lowercase(java.util.Locale.ROOT) to row)
     }

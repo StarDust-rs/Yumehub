@@ -1,7 +1,11 @@
 package moe.yumeyuka.yumehub.data.repository
 
+import androidx.paging.PagingSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import moe.yumeyuka.yumehub.data.cache.CacheTag
@@ -52,8 +56,10 @@ class PagingSnapshot<T : Any>(
                 withContext(Dispatchers.IO) {
                     revision = bound.cache.invalidationStore.revision(account, labels)
                     bound.state.frame<T>(revision)
-                        ?: if (bound.persistenceEnabled()) {
-                            store.load(id, identity, serializer, revision) { bound.active() }
+                        ?: if (!bound.state.denied && bound.persistenceEnabled()) {
+                            store.load(id, identity, serializer, revision) {
+                                bound.active() && !bound.state.denied
+                            }
                         } else null
                 }
             } catch (error: CancellationException) {
@@ -62,9 +68,15 @@ class PagingSnapshot<T : Any>(
                 null
             }
         bound.ensureCurrent()
-        if (page == null || page.pageSize != pageSize) return null
+        if (page == null || page.pageSize != pageSize || bound.state.denied) return null
         return when {
-            page.boundaryInvalid -> page.copy(prevKey = null, nextKey = null, nextCursor = null)
+            page.boundaryInvalid ->
+                page.copy(
+                    prevKey = null,
+                    nextKey = null,
+                    nextCursor = null,
+                    pageCursors = emptyMap(),
+                )
             !bound.initialSnapshot && bound.forceRefresh -> page.copy(updatedAt = 0L)
             else -> page
         }
@@ -82,16 +94,52 @@ class PagingSnapshot<T : Any>(
         }
     }
 
-    fun save(page: PagingSnapshotPage<T>) = saveInBackground(page)
-
-    internal suspend fun discardDenied(error: Throwable) {
-        if (!error.invalidatesCachedContent()) return
+    /** Verify a readable frame independently of the source's initial load and cursor chain. */
+    fun revalidateInBackground(
+        source: PagingSource<*, *>,
+        initial: PagingSnapshotPage<T>,
+        replaceUnchanged: Boolean = false,
+        refresh: suspend () -> PagingSnapshotPage<T>,
+    ) {
         val bound = context ?: return
-        val sequence = bound.commit { bound.state.forget() }
-        val id = session ?: return
-        val key = diskKey ?: return
-        bound.cache.writeQueue.run {
-            store.disk.remove(id, key) { bound.validFrame(sequence) }
+        if (initial.isFresh()) return
+        bound.scheduleValidation(source, ::prepareDenial) {
+            val updated = refresh()
+            val changed =
+                replaceUnchanged ||
+                    initial.boundaryInvalid ||
+                    initial != updated.copy(updatedAt = initial.updatedAt)
+            // The entry checks source, generation and subscriber before running this commit.
+            val commit: () -> Boolean = {
+                saveInBackground(updated)
+                changed
+            }
+            commit
+        }
+    }
+
+    suspend fun discardDenied(error: Throwable) {
+        if (!error.invalidatesCachedContent()) return
+        currentCoroutineContext().ensureActive()
+        prepareDenial()?.invoke()
+    }
+
+    private fun prepareDenial(): (suspend () -> Unit)? {
+        val bound = context ?: return null
+        bound.commit { bound.state.forget() }
+        val id = session ?: return null
+        val key = diskKey ?: return null
+        return {
+            // An observed denial must be evicted even if the user leaves during the write.
+            withContext(NonCancellable) {
+                try {
+                    bound.cache.writeQueue.run {
+                        store.disk.remove(id, key) { bound.sessionActive() && bound.state.denied }
+                    }
+                } catch (_: Exception) {
+                    // The in-memory tombstone still blocks restoration.
+                }
+            }
         }
     }
 }

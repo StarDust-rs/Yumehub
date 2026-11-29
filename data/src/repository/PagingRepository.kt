@@ -11,6 +11,7 @@ import java.util.LinkedHashMap
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -122,6 +123,10 @@ internal class PagingKeyState {
     private var diskRevision = -1L
     private var frameGeneration = -1L
     @Volatile
+    var denied = false
+        private set
+
+    @Volatile
     var sequence = 0L
         private set
 
@@ -150,12 +155,14 @@ internal class PagingKeyState {
         first = WeakReference(page)
         diskRevision = revision
         frameGeneration = version.value
+        denied = false
         return ++sequence
     }
 
     @Synchronized
     fun forget(): Long {
         first = null
+        denied = true
         return ++sequence
     }
 
@@ -186,7 +193,7 @@ private class PagingRegistry(val scope: CoroutineScope) {
                 val entry =
                     entries[key]?.takeIf { it.isReusable } as? PagingEntry<T>
                         ?: create().also { entries[key] = it }
-                entry.users++
+                entry.attach()
                 entry to trimIdle()
             }
         evicted.forEach { it.close() }
@@ -197,7 +204,7 @@ private class PagingRegistry(val scope: CoroutineScope) {
         val evicted =
             synchronized(this) {
                 if (entries[key] !== entry) return
-                entry.users = (entry.users - 1).coerceAtLeast(0)
+                entry.detach()
                 trimIdle()
             }
         evicted.forEach { it.close() }
@@ -211,7 +218,7 @@ private class PagingRegistry(val scope: CoroutineScope) {
                     .forEach { tag ->
                         tag.subject?.takeIf { it !in entries }?.let { states[it]?.rotate() }
                     }
-                entries.values.filter { it.matches(tags) }.onEach { it.state.rotate() }
+                entries.values.filter { it.matches(tags) }
             }
         affected.forEach { it.retire() }
     }
@@ -241,25 +248,34 @@ internal class PagingEntry<T : Any>(
     private val lock = Any()
     val scope =
         CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
-    private var generation = SupervisorJob(scope.coroutineContext[Job])
+
+    private class Validation(
+        val version: Long,
+        val source: PagingSource<*, *>,
+        val read: suspend () -> (() -> Boolean),
+        val discardDenied: () -> (suspend () -> Unit)?,
+    ) {
+        var job: Job? = null
+        var pending = true
+        var failure: Throwable? = null
+    }
+
     private var version = 0L
     private var initial = true
     private var revalidated = false
     private val sources = mutableSetOf<PagingSource<Int, T>>()
-    private val checkingSources = mutableSetOf<PagingSource<*, *>>()
-    private var lastRevalidator: (Triple<Long, PagingSource<*, *>, suspend () -> Boolean>)? = null
+    private var validation: Validation? = null
     var users: Int = 0
+        private set
+
     val isReusable: Boolean
         get() = scope.coroutineContext[Job]?.isActive == true
 
     val flow: Flow<PagingData<T>> =
         Pager(config) {
-                val retired =
-                    synchronized(lock) {
-                        if (!initial) retireGeneration() else null
-                    }
-                retired?.cancel()
                 synchronized(lock) {
+                    if (!initial) version++
+                    clearValidation()
                     val context = PagingContext(this, version, initial, !revalidated)
                     initial = false
                     revalidated = false
@@ -268,8 +284,7 @@ internal class PagingEntry<T : Any>(
                         pagingSource.registerInvalidatedCallback {
                             synchronized(lock) {
                                 sources.remove(pagingSource)
-                                checkingSources.remove(pagingSource)
-                                if (lastRevalidator?.second === pagingSource) lastRevalidator = null
+                                if (validation?.source === pagingSource) clearValidation()
                             }
                         }
                     }
@@ -277,6 +292,31 @@ internal class PagingEntry<T : Any>(
             }
             .flow
             .cachedIn(scope)
+
+    fun attach() {
+        val job =
+            synchronized(lock) {
+                users++
+                validation?.let(::validationJob)
+            }
+        job?.start()
+    }
+
+    fun detach() {
+        val job =
+            synchronized(lock) {
+                users--
+                if (users != 0) return
+                val task = validation ?: return
+                val active = task.job ?: return
+                task.job = null
+                state.updateRevalidation(
+                    task.failure?.let { RevalidationState.Failed(it) } ?: RevalidationState.Idle,
+                )
+                active
+            }
+        job.cancel()
+    }
 
     fun ensureCurrent(expected: Long) =
         synchronized(lock) {
@@ -296,84 +336,120 @@ internal class PagingEntry<T : Any>(
         }
     }
 
-    fun revalidated(expected: Long, source: PagingSource<*, *>) =
-        synchronized(lock) {
-            ensureCurrent(expected)
-            if (!source.invalid) {
-                revalidated = true
-                source.invalidate()
-            }
-        }
-
-    suspend fun revalidate(
+    fun scheduleValidation(
         expected: Long,
         source: PagingSource<*, *>,
-        changed: suspend () -> Boolean,
-    ): Throwable? {
-        synchronized(lock) {
-            ensureCurrent(expected)
-            if (source.invalid || !checkingSources.add(source)) return null
-            lastRevalidator = Triple(expected, source, changed)
-            state.updateRevalidation(RevalidationState.Checking)
-        }
-        try {
-            val diff = pageRead { changed() }
+        read: suspend () -> (() -> Boolean),
+        discardDenied: () -> (suspend () -> Unit)?,
+    ) {
+        val job =
             synchronized(lock) {
                 ensureCurrent(expected)
-                state.updateRevalidation(RevalidationState.Idle)
-                if (diff) revalidated(expected, source)
+                if (source.invalid || validation?.source === source) return
+                val task = Validation(expected, source, read, discardDenied)
+                validation = task
+                validationJob(task)
             }
-            return null
-        } catch (error: CancellationException) {
-            synchronized(lock) {
-                if (version == expected) state.updateRevalidation(RevalidationState.Idle)
-            }
-            throw error
-        } catch (error: Exception) {
-            synchronized(lock) {
-                ensureCurrent(expected)
-                state.updateRevalidation(RevalidationState.Failed(error))
-            }
-            return error
-        } finally {
-            synchronized(lock) { checkingSources.remove(source) }
-        }
+        job?.start()
     }
 
     fun retryRevalidation() {
-        val pending =
+        val job =
             synchronized(lock) {
-                val item = lastRevalidator ?: return
-                val (expected, source, changed) = item
-                if (version != expected || source !in sources || source.invalid) return
-                Triple(expected, source, changed) to generation
+                val task = validation ?: return
+                if (task.failure == null || task.job != null || users == 0) return
+                task.pending = true
+                validationJob(task)
             }
-        val (triple, gen) = pending
-        CoroutineScope(scope.coroutineContext + gen).launch {
-            revalidate(triple.first, triple.second, triple.third)
+        job?.start()
+    }
+
+    // Caller holds lock; register a lazy job before it can publish or be detached.
+    private fun validationJob(task: Validation): Job? {
+        if (!task.pending || task.job != null || users == 0 || task.source.invalid || !isReusable)
+            return null
+        val job = scope.launch(start = CoroutineStart.LAZY) { validate(task) }
+        task.job = job
+        if (task.failure?.invalidatesCachedContent() != true) {
+            state.updateRevalidation(RevalidationState.Checking)
+        }
+        return job
+    }
+
+    private fun ownsValidation(task: Validation, job: Job): Boolean =
+        validation === task &&
+            task.job === job &&
+            !task.source.invalid &&
+            task.version == version &&
+            cache.isCurrent(account, sessionGeneration)
+
+    private suspend fun validate(task: Validation) {
+        val job = checkNotNull(currentCoroutineContext()[Job])
+        try {
+            val accept = pageRead { task.read() }
+            job.ensureActive()
+            commit(task.version) {
+                if (!ownsValidation(task, job)) return@commit
+                val changed = accept()
+                val wasDenied = task.failure?.invalidatesCachedContent() == true
+                validation = null
+                state.updateRevalidation(RevalidationState.Idle)
+                if (changed || wasDenied) {
+                    revalidated = true
+                    task.source.invalidate()
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            job.ensureActive()
+            val evict =
+                commit(task.version) {
+                    if (!ownsValidation(task, job)) return@commit null
+                    // Keep denied rows hidden throughout retries until a successful read replaces
+                    // them.
+                    val failure = task.failure?.takeIf { it.invalidatesCachedContent() } ?: error
+                    task.failure = failure
+                    task.pending = false
+                    val remove =
+                        if (error.invalidatesCachedContent()) task.discardDenied() else null
+                    // The request has ended; disk eviction must not swallow an immediate UI retry.
+                    task.job = null
+                    state.updateRevalidation(RevalidationState.Failed(failure))
+                    remove
+                }
+            evict?.invoke()
+        } finally {
+            synchronized(lock) {
+                if (ownsValidation(task, job)) {
+                    task.job = null
+                    state.updateRevalidation(
+                        task.failure?.let { RevalidationState.Failed(it) }
+                            ?: RevalidationState.Idle,
+                    )
+                }
+            }
         }
     }
 
-    /** 调用方已更换 [state] 的命名空间；这里取消旧 generation 与 source。 */
     fun retire() {
         val old =
             synchronized(lock) {
+                version++
                 initial = false
                 revalidated = false
-                checkingSources.clear()
-                lastRevalidator = null
-                retireGeneration() to sources.toList()
+                state.rotate()
+                clearValidation()
+                sources.toList()
             }
-        old.first.cancel()
-        old.second.forEach { it.invalidate() }
+        old.forEach { it.invalidate() }
     }
 
-    private fun retireGeneration(): Job {
-        version++
-        val oldGeneration = generation
-        generation = SupervisorJob(scope.coroutineContext[Job])
-        // 页面换代只取消本页加载；共享响应由业务失效处理，不能取消另一页面的读取。
-        return oldGeneration
+    private fun clearValidation() {
+        val old = validation
+        validation = null
+        state.updateRevalidation(RevalidationState.Idle)
+        old?.job?.cancel()
     }
 
     fun close() {
@@ -403,8 +479,9 @@ internal constructor(
 
     internal suspend fun sessionId() = cache.sessionId(entry.account, entry.sessionGeneration)
 
-    internal fun active() =
-        entry.isReusable && cache.isCurrent(entry.account, entry.sessionGeneration)
+    internal fun sessionActive() = cache.isCurrent(entry.account, entry.sessionGeneration)
+
+    internal fun active() = entry.isReusable && sessionActive()
 
     internal fun <R> commit(block: () -> R): R = entry.commit(version, block)
 
@@ -428,7 +505,7 @@ internal constructor(
                 entry.tags + tags,
             )
         ensureCurrent()
-        val value = resource.await(force = force, loader = loader)
+        val value = resource.awaitWhileNeeded(force = force, loader = loader)
         currentCoroutineContext().ensureActive()
         ensureCurrent()
         return value
@@ -439,11 +516,11 @@ internal constructor(
     internal fun persistenceEnabled(): Boolean =
         entry.cache.persistenceEnabled(entry.account, entry.sessionGeneration)
 
-    /** Keep the first load pending until the cached page is verified or its source is replaced. */
-    suspend fun revalidate(source: PagingSource<*, *>, changed: suspend () -> Boolean) {
-        val error = entry.revalidate(version, source, changed)
-        if (error != null && error.invalidatesCachedContent()) throw error
-    }
+    internal fun scheduleValidation(
+        source: PagingSource<*, *>,
+        discardDenied: () -> (suspend () -> Unit)?,
+        read: suspend () -> (() -> Boolean),
+    ) = entry.scheduleValidation(version, source, read, discardDenied)
 }
 
 /** One deadline for the full cursor walk and mapping, not one timeout per HTTP call. */

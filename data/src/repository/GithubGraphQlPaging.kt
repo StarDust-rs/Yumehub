@@ -172,12 +172,8 @@ fun <T : Any> githubGraphQlPager(
                 restore = { snapshot.initialPage(config.pageSize) },
                 save = snapshot::saveInBackground,
                 discardDenied = snapshot::discardDenied,
-                revalidate = { source, refresh ->
-                    context.revalidate(source) {
-                        val (page, changed) = refresh()
-                        snapshot.save(page)
-                        changed
-                    }
+                revalidate = { source, cached, refresh ->
+                    snapshot.revalidateInBackground(source, cached, refresh = refresh)
                 },
             )
         }
@@ -195,7 +191,7 @@ internal class GithubGraphQlFirstPageCache<T : Any>(
     val restore: suspend () -> PagingSnapshotPage<T>?,
     val save: (PagingSnapshotPage<T>) -> Unit,
     val revalidate:
-        suspend (PagingSource<Int, T>, suspend () -> Pair<PagingSnapshotPage<T>, Boolean>) -> Unit,
+        (PagingSource<Int, T>, PagingSnapshotPage<T>, suspend () -> PagingSnapshotPage<T>) -> Unit,
     val discardDenied: suspend (Throwable) -> Unit,
 )
 
@@ -248,13 +244,10 @@ internal class GithubGraphQlPagingSource<T : Any>(
             if (next != null) cursors[page + 1] = next
             if (cached == null && page == 1) firstPageCache?.save?.invoke(firstPage(result))
             if (cached != null && firstPageCache != null && !cached.isFresh()) {
-                firstPageCache.revalidate(this) {
-                    // A validation read owns its loader, never the active cursor chain or its
-                    // mutex.
-                    val updated = requestPage(null, loader())
-                    firstPage(updated) to (cached.boundaryInvalid || updated != result)
+                // The restored first page is usable now; validation owns a separate cursor chain.
+                firstPageCache.revalidate(this, cached) {
+                    firstPage(requestPage(null, loader()))
                 }
-                if (invalid) return@withLock LoadResult.Invalid()
             }
             LoadResult.Page(
                 items,
@@ -265,6 +258,7 @@ internal class GithubGraphQlPagingSource<T : Any>(
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
+            firstPageCache?.discardDenied?.invoke(error)
             LoadResult.Error(error)
         }
     }
@@ -274,14 +268,7 @@ internal class GithubGraphQlPagingSource<T : Any>(
         load: suspend (String?) -> GithubGraphQlPage<T>,
     ): GithubGraphQlPage<T> {
         ensureCurrent()
-        val page =
-            try {
-                load(after)
-            } catch (error: Exception) {
-                firstPageCache?.discardDenied?.invoke(error)
-                throw error
-            }
-        return page.also { result ->
+        return load(after).also { result ->
             currentCoroutineContext().ensureActive()
             ensureCurrent()
             if (
@@ -334,17 +321,18 @@ fun Throwable.invalidatesCachedContent(): Boolean =
         is WorkDetailTypeMismatchException,
         is WorkspacesFileNotFound -> true
         is WorkspacesGraphQlException -> cause?.invalidatesCachedContent() == true
-        is GithubPageException ->
-            cause?.invalidatesCachedContent() == true ||
-                errors.any { error ->
-                    val type =
-                        error.type
-                            ?: (error.extensions?.get("type") as? JsonPrimitive)?.contentOrNull
-                            ?: (error.extensions?.get("code") as? JsonPrimitive)?.contentOrNull
-                    type in accessFailureTypes
-                }
+        is GithubPageException -> cause?.invalidatesCachedContent() == true || errors.accessDenied()
+        is DashboardFeedException -> errors.accessDenied()
         else -> false
     }
+
+private fun List<GraphQlError>.accessDenied(): Boolean = any { error ->
+    val type =
+        error.type
+            ?: (error.extensions?.get("type") as? JsonPrimitive)?.contentOrNull
+            ?: (error.extensions?.get("code") as? JsonPrimitive)?.contentOrNull
+    type in accessFailureTypes
+}
 
 private val accessFailureTypes =
     setOf("FORBIDDEN", "UNAUTHORIZED", "UNAUTHENTICATED", "INSUFFICIENT_SCOPES", "NOT_FOUND")

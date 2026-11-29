@@ -89,6 +89,17 @@ data class WriteState<T : Any>(
         get() = if (phase == WritePhase.PENDING) desired ?: confirmed else confirmed
 }
 
+/** The outcome of one submission, separate from the latest state of its target. */
+sealed interface WriteOutcome {
+    data object Confirmed : WriteOutcome
+
+    data class Rejected(val message: String) : WriteOutcome
+
+    data object Uncertain : WriteOutcome
+
+    data object NotSent : WriteOutcome
+}
+
 data class CommandState<R : Any>(
     val result: R? = null,
     val phase: WritePhase = WritePhase.IDLE,
@@ -196,6 +207,8 @@ internal constructor(
         var startedAt: Long = 0L
         var pending: Pending<T>? = null
         var reconciling: Job? = null
+
+        fun takePending(): Pending<T>? = pending.also { pending = null }
     }
 
     private class Pending<T : Any>(
@@ -203,6 +216,7 @@ internal constructor(
         val tags: Set<CacheTag>,
         val send: suspend (T) -> T,
         val readBack: suspend () -> T,
+        val outcome: CompletableDeferred<WriteOutcome>?,
     )
 
     private class CommandSlot<R : Any>(val key: MutationKey<R>) : ObservedSlot() {
@@ -300,12 +314,40 @@ internal constructor(
         tags: Set<CacheTag>,
         send: suspend (T) -> T,
         readBack: suspend () -> T,
+    ): Boolean = submitWrite(key, confirmed, desired, tags, send, readBack, outcome = null)
+
+    /** Observe only this intent's outcome, not another write to the same target. */
+    fun <T : Any> submitForOutcome(
+        key: MutationKey<T>,
+        confirmed: T?,
+        desired: T,
+        tags: Set<CacheTag>,
+        send: suspend (T) -> T,
+        readBack: suspend () -> T,
+    ): Deferred<WriteOutcome> {
+        val outcome = CompletableDeferred<WriteOutcome>(scope.coroutineContext[Job])
+        submitWrite(key, confirmed, desired, tags, send, readBack, outcome)
+        return outcome
+    }
+
+    private fun <T : Any> submitWrite(
+        key: MutationKey<T>,
+        confirmed: T?,
+        desired: T,
+        tags: Set<CacheTag>,
+        send: suspend (T) -> T,
+        readBack: suspend () -> T,
+        outcome: CompletableDeferred<WriteOutcome>?,
     ): Boolean {
-        if (!isCurrent()) return false
+        if (!isCurrent()) {
+            outcome?.complete(WriteOutcome.NotSent)
+            return false
+        }
         val slot = slot(key)
         return synchronized(slot) {
             if (slot.state.value.phase == WritePhase.UNCERTAIN) {
                 // The previous action may still complete. An unaccepted tap is not a new intent.
+                outcome?.complete(WriteOutcome.NotSent)
                 return@synchronized false
             }
             if (!slot.confirmedKnown && !slot.requiresFreshRead && confirmed != null) {
@@ -315,7 +357,8 @@ internal constructor(
             slot.epoch++
             slot.tags = tags
             slot.startedAt = System.currentTimeMillis()
-            val pending = Pending(desired, tags, send, readBack)
+            val pending = Pending(desired, tags, send, readBack, outcome)
+            val superseded = slot.pending
             if (slot.inFlight) {
                 // 同一 key 最多一个在途；只保留最新 desired，确认后再发。
                 slot.pending = pending
@@ -325,6 +368,7 @@ internal constructor(
                         phase = WritePhase.PENDING,
                         message = null,
                     )
+                superseded?.outcome?.complete(WriteOutcome.NotSent)
                 return@synchronized true
             }
             if (mutableRecoveryFailed.value) {
@@ -336,9 +380,12 @@ internal constructor(
                         phase = WritePhase.REJECTED,
                         message = MutationRecoveryFailed,
                     )
+                superseded?.outcome?.complete(WriteOutcome.NotSent)
+                outcome?.complete(WriteOutcome.Rejected(MutationRecoveryFailed))
                 return@synchronized false
             }
             slot.pending = pending
+            superseded?.outcome?.complete(WriteOutcome.NotSent)
             slot.state.value =
                 WriteState(
                     confirmed = slot.state.value.confirmed,
@@ -665,7 +712,7 @@ internal constructor(
                     synchronized(lock) {
                         slots.values.forEach { slot ->
                             synchronized(slot) {
-                                slot.pending = null
+                                val pending = slot.takePending()
                                 if (slot.state.value.phase == WritePhase.PENDING) {
                                     @Suppress("UNCHECKED_CAST")
                                     (slot as Slot<Any>).state.value =
@@ -678,6 +725,11 @@ internal constructor(
                                                 message = MutationRecoveryFailed,
                                             )
                                 }
+                                pending
+                                    ?.outcome
+                                    ?.complete(
+                                        WriteOutcome.Rejected(MutationRecoveryFailed),
+                                    )
                             }
                         }
                         commands.values.forEach { cmd ->
@@ -704,12 +756,13 @@ internal constructor(
         }
 
     private fun <T : Any> applyRecovered(slot: Slot<T>, marker: MutationMarker) {
+        val pending = slot.takePending()
         slot.operationId = marker.operationId
         slot.confirmedKnown = false
-        slot.pending = null
         slot.markerTags = marker.tags
         slot.startedAt = marker.startedAt
         slot.state.value = WriteState(phase = WritePhase.UNCERTAIN, message = MutationUncertain)
+        pending?.outcome?.complete(WriteOutcome.NotSent)
     }
 
     private fun <R : Any> applyRecoveredCommand(slot: CommandSlot<R>, marker: MutationMarker) {
@@ -730,41 +783,38 @@ internal constructor(
         val pending =
             synchronized(slot) {
                 if (slot.inFlight || slot.operationId != null) return
-                val next = slot.pending ?: return
-                slot.pending = null
+                val next = slot.takePending() ?: return
                 slot.inFlight = true
                 next
             }
         scope.launch {
             var latest: Pending<T>? = pending
             while (latest != null) {
-                var stopLoop = false
-                try {
-                    stopLoop = !perform(slot, latest)
-                } catch (error: CancellationException) {
-                    synchronized(slot) {
-                        slot.inFlight = false
-                        slot.pending = null
+                val submission = latest
+                val stopLoop =
+                    try {
+                        !perform(slot, submission)
+                    } catch (error: CancellationException) {
+                        synchronized(slot) {
+                            slot.inFlight = false
+                            slot.takePending()?.outcome?.complete(WriteOutcome.NotSent)
+                        }
+                        if (isCurrent() && slot.operationId == null) reject(slot, submission, error)
+                        else submission.outcome?.complete(WriteOutcome.Uncertain)
+                        throw error
+                    } catch (error: Exception) {
+                        if (error.isDefiniteMutationRejection()) reject(slot, submission, error)
+                        else markUnknown(slot, submission)
+                        true
                     }
-                    if (isCurrent() && slot.operationId == null) reject(slot, error)
-                    throw error
-                } catch (error: Exception) {
-                    if (error.isDefiniteMutationRejection()) {
-                        reject(slot, error)
-                    } else {
-                        markUnknown(slot, latest)
-                    }
-                    stopLoop = true
-                }
                 latest =
                     synchronized(slot) {
                         slot.inFlight = false
                         if (stopLoop) {
-                            slot.pending = null
+                            slot.takePending()?.outcome?.complete(WriteOutcome.NotSent)
                             null
                         } else {
-                            val next = slot.pending
-                            slot.pending = null
+                            val next = slot.takePending()
                             if (next != null) {
                                 if (
                                     slot.confirmedKnown &&
@@ -776,6 +826,7 @@ internal constructor(
                                             phase = WritePhase.IDLE,
                                             message = null,
                                         )
+                                    next.outcome?.complete(WriteOutcome.Confirmed)
                                     null
                                 } else {
                                     slot.inFlight = true
@@ -788,6 +839,9 @@ internal constructor(
                             }
                         }
                     }
+                submission.outcome?.complete(
+                    if (stopLoop) WriteOutcome.NotSent else WriteOutcome.Confirmed,
+                )
             }
             publishPending()
         }
@@ -804,14 +858,17 @@ internal constructor(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    reject(slot, error)
+                    reject(slot, pending, error)
                     return false
                 }
             if (!isCurrent()) return false
             if (!publishConfirmed(slot.key, stamp, baseline)) {
-                if (synchronized(slot) { slot.pending != null }) return true
+                if (synchronized(slot) { slot.pending != null }) {
+                    pending.outcome?.complete(WriteOutcome.NotSent)
+                    return true
+                }
                 if (synchronized(slot) { !slot.confirmedKnown }) {
-                    reject(slot, MutationRejectedException(MutationNotSubmitted))
+                    reject(slot, pending, MutationRejectedException(MutationNotSubmitted))
                     return false
                 }
             }
@@ -828,17 +885,14 @@ internal constructor(
                 startedAt = System.currentTimeMillis(),
                 phase = MarkerPhase.PREPARED,
             )
-        val prepared =
-            try {
-                cache.writeQueue.run { store.put(account, marker) }
-                true
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                reject(slot, error)
-                false
-            }
-        if (!prepared) return false
+        try {
+            cache.writeQueue.run { store.put(account, marker) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            reject(slot, pending, error)
+            return false
+        }
         synchronized(slot) {
             slot.operationId = operationId
             slot.markerTags = marker.tags
@@ -855,7 +909,7 @@ internal constructor(
             // 屏障/marker 未完成：请求未发送，回滚并明确失败。
             cache.writeQueue.run { store.remove(account, operationId) }
             synchronized(slot) { slot.operationId = null }
-            reject(slot, error)
+            reject(slot, pending, error)
             return false
         }
         val writes = ConfirmedWrites(operationId)
@@ -879,13 +933,16 @@ internal constructor(
                         finishMarker(operationId, pending.tags)
                     } else cache.writeQueue.run(syncMarkers) { store.remove(account, operationId) }
                     synchronized(slot) { slot.operationId = null }
-                    reject(slot, error)
+                    reject(slot, pending, error)
                     return false
                 }
                 markUnknown(slot, pending)
                 return false
             }
-        if (!isCurrent()) return false
+        if (!isCurrent()) {
+            pending.outcome?.complete(WriteOutcome.Uncertain)
+            return false
+        }
         synchronized(slot) {
             slot.epoch++
             slot.confirmedKnown = true
@@ -901,15 +958,17 @@ internal constructor(
             throw error
         } catch (_: Exception) {
             synchronized(slot) {
-                slot.pending = null
+                val unsent = slot.takePending()
                 slot.state.value =
                     WriteState(
                         confirmed = confirmed,
                         phase = WritePhase.UNCERTAIN,
                         message = MutationUncertain,
                     )
+                unsent?.outcome?.complete(WriteOutcome.NotSent)
             }
             publishPending()
+            pending.outcome?.complete(WriteOutcome.Uncertain)
             return false
         }
         synchronized(slot) { slot.operationId = null }
@@ -943,28 +1002,30 @@ internal constructor(
         }
         publishPending()
         if (isCurrent()) reconcile(slot.key, pending.readBack)
+        pending.outcome?.complete(WriteOutcome.Uncertain)
     }
 
-    private fun <T : Any> reject(slot: Slot<T>, error: Exception) {
+    private fun <T : Any> reject(slot: Slot<T>, pending: Pending<T>, error: Exception) {
         val message =
             when (error) {
                 is MutationLimitException -> "$MutationNotSubmitted: $MutationLimit"
                 else -> error.message ?: MutationNotSubmitted
             }
         synchronized(slot) {
-            val unsent = slot.pending?.desired
-            slot.pending = null
+            val unsent = slot.takePending()
             slot.operationId = null
             slot.epoch++
             slot.state.value =
                 WriteState(
                     confirmed = slot.state.value.confirmed,
-                    desired = unsent,
+                    desired = unsent?.desired,
                     phase = WritePhase.REJECTED,
                     message = message,
                 )
+            unsent?.outcome?.complete(WriteOutcome.NotSent)
         }
         publishPending()
+        pending.outcome?.complete(WriteOutcome.Rejected(message))
     }
 
     private fun <R : Any> startCommand(slot: CommandSlot<R>) {

@@ -243,7 +243,6 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                 )
             NotificationsTabRoute ->
                 NotificationsPage(
-                    showSelectionActions = args.topTabs,
                     onOpenWork = { owner, name, kind, number, onEntered ->
                         if (canNavigate())
                             navigator.push(

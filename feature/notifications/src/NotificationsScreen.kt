@@ -6,12 +6,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.ui.*
 import moe.yumeyuka.yumehub.data.api.dto.NotificationDto
 import moe.yumeyuka.yumehub.data.api.dto.NotificationPreviewDto
@@ -36,7 +31,6 @@ internal fun LazyListScope.NotificationsScreen(
     onRetryInitialLoad: () -> Unit,
     onRetryWindow: () -> Unit,
     retryLabel: String,
-    onToggleSelection: (String) -> Unit,
     rowKeys: List<String>,
     onReconcileUncertain: () -> Unit = {},
     onAcknowledgeUncertain: () -> Unit = {},
@@ -115,10 +109,7 @@ internal fun LazyListScope.NotificationsScreen(
                 notification,
                 notification?.let { state.previews[it] },
                 notification?.threadId in state.pendingThreadIds,
-                state.isSelecting,
-                notification?.threadId in state.selectedThreadIds,
                 notification?.threadId in state.uncertainThreadIds,
-                onToggleSelection,
                 onOpenNotification,
                 onThreadActions,
             )
@@ -155,33 +146,15 @@ internal fun LazyListScope.NotificationsScreen(
 internal fun NotificationsControls(
     state: NotificationsUiState,
     onFilterChange: (NotificationFilter) -> Unit,
-    onEndSelection: () -> Unit,
-    onMarkSelectedRead: () -> Unit,
-    onMarkSelectedDone: () -> Unit,
-    showSelectionActions: Boolean,
 ) {
     val strings = LocalAppStrings.current.Notifications
-    if (state.isSelecting) {
-        GlasmioGroupedList {
-            GlasmioListRow(
-                title = strings.SelectedCount(state.selectedThreadIds.size),
-                subtitle = if (state.isProcessing) strings.Processing else strings.SelectionHint,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                systemName = null,
-            )
-            if (showSelectionActions) {
-                SelectionActions(state, onEndSelection, onMarkSelectedRead, onMarkSelectedDone)
-            }
-        }
-    } else {
-        GlasmioSegmentedControl(
-            items = NotificationFilter.entries.map { it to it.label(strings) },
-            selected = state.filter,
-            onSelected = onFilterChange,
-            modifier = Modifier.fillMaxWidth(),
-            height = 36.dp,
-        )
-    }
+    GlasmioSegmentedControl(
+        items = NotificationFilter.entries.map { it to it.label(strings) },
+        selected = state.filter,
+        onSelected = onFilterChange,
+        modifier = Modifier.fillMaxWidth(),
+        height = 36.dp,
+    )
 }
 
 private fun LazyListScope.notificationStatus(
@@ -198,112 +171,27 @@ private fun LazyListScope.notificationStatus(
 }
 
 @Composable
-internal fun NotificationsSelectionMenu(
-    state: NotificationsUiState,
-    anchor: GlasmioMenuAnchorState,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onEndSelection: () -> Unit,
-    onMarkSelectedRead: () -> Unit,
-    onMarkSelectedDone: () -> Unit,
-) {
-    val strings = LocalAppStrings.current.Notifications
-    val canProcess = state.selectedThreadIds.isNotEmpty() && !state.isProcessing
-    GlasmioMenu(
-        expanded = expanded && !state.isProcessing,
-        onExpandedChange = onExpandedChange,
-        itemCount = 3,
-        forceBelowAnchor = true,
-        menuAnchorState = anchor,
-        externalAnchorBounds = anchor.bounds,
-        anchor = {},
-    ) { backdrop, close ->
-        GlasmioMenuItem(
-            title = strings.CancelSelection,
-            enabled = !state.isProcessing,
-            backdrop = backdrop,
-            onClick = {
-                onExpandedChange(false)
-                close()
-                onEndSelection()
-            },
-        )
-        GlasmioMenuItem(
-            title = strings.BulkRead,
-            enabled = canProcess,
-            backdrop = backdrop,
-            onClick = {
-                onExpandedChange(false)
-                close()
-                onMarkSelectedRead()
-            },
-        )
-        GlasmioMenuItem(
-            title = strings.BulkDone,
-            enabled = canProcess,
-            backdrop = backdrop,
-            onClick = {
-                onExpandedChange(false)
-                close()
-                onMarkSelectedDone()
-            },
-        )
-    }
-}
-
-@Composable
-private fun SelectionActions(
-    state: NotificationsUiState,
-    onEndSelection: () -> Unit,
-    onMarkSelectedRead: () -> Unit,
-    onMarkSelectedDone: () -> Unit,
-) {
-    val strings = LocalAppStrings.current.Notifications
-    val canProcess = state.selectedThreadIds.isNotEmpty() && !state.isProcessing
-    GlasmioListRow(
-        title = strings.CancelSelection,
-        enabled = !state.isProcessing,
-        onClick = onEndSelection,
-    )
-    GlasmioListRow(title = strings.BulkRead, enabled = canProcess, onClick = onMarkSelectedRead)
-    GlasmioListRow(title = strings.BulkDone, enabled = canProcess, onClick = onMarkSelectedDone)
-}
-
-@Composable
 private fun NotificationRow(
     notification: NotificationDto?,
     preview: NotificationPreviewDto?,
     pending: Boolean,
-    isSelecting: Boolean,
-    isSelected: Boolean,
     uncertain: Boolean,
-    onToggleSelection: (String) -> Unit,
     onOpenNotification: (NotificationDto, NotificationTarget) -> Unit,
     onThreadActions: (NotificationDto) -> Unit,
 ) {
     val target = remember(notification) { notification?.toTarget() }
     val threadId = notification?.threadId
     val enabled = !pending && !uncertain
-    val selectable = isSelecting && threadId != null
-    Box(if (selectable) Modifier.semantics { selected = isSelected } else Modifier) {
-        NotificationCard(
-            notification = notification,
-            preview = preview,
-            isSelecting = isSelecting,
-            isSelected = isSelected,
-            onLongClick =
-                if (enabled && !isSelecting && threadId != null) {
-                    { onThreadActions(notification) }
-                } else null,
-            onClick =
-                when {
-                    isSelecting ->
-                        threadId?.takeIf { enabled }?.let { id -> { onToggleSelection(id) } }
-                    notification != null && target != null -> ({
-                            onOpenNotification(notification, target)
-                        })
-                    else -> null
-                },
-        )
-    }
+    NotificationCard(
+        notification = notification,
+        preview = preview,
+        onLongClick =
+            if (enabled && threadId != null) {
+                { onThreadActions(notification) }
+            } else null,
+        onClick =
+            if (notification != null && target != null) {
+                { onOpenNotification(notification, target) }
+            } else null,
+    )
 }

@@ -1,12 +1,10 @@
 package moe.yumeyuka.yumehub.feature.notifications
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,13 +18,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
-import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
-import io.github.yumeyucca.lucide.ListChecks
 import io.github.yumeyucca.lucide.ListFilter
 import io.github.yumeyucca.lucide.Lucide
 import io.github.yumeyucca.lucide.Search
@@ -46,7 +41,6 @@ import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun NotificationsPage(
-    showSelectionActions: Boolean,
     onOpenWork:
         (
             owner: String,
@@ -86,10 +80,8 @@ fun NotificationsPage(
         searching = false
         hideKeyboard()
     }
-    var completionThreads by remember(viewModel) { mutableStateOf(emptySet<String>()) }
     var acknowledgeUncertainConfirm by remember(viewModel) { mutableStateOf(false) }
     var threadActions by remember(viewModel) { mutableStateOf<NotificationDto?>(null) }
-    val completeSelection = { completionThreads = state.selectedThreadIds.toSet() }
     val query = searchInput.text.trim()
     val source = "${state.filter}:${state.repository}:${state.reasonFilter}:$query"
     val listState =
@@ -109,14 +101,6 @@ fun NotificationsPage(
                         repositoryName?.contains(query, ignoreCase = true) == true
                 }
         }
-    val canSelect =
-        !state.filter.done &&
-            !state.isSelecting &&
-            !state.isProcessing &&
-            notifications.any {
-                val id = it.threadId
-                id != null && id !in state.pendingThreadIds && id !in state.uncertainThreadIds
-            }
     val initialLoading = !state.hasCachedContent && state.isRefreshing && state.loadError == null
     val rowKeys =
         remember(allocator, notifications, initialLoading, state.isLoadingMore) {
@@ -127,85 +111,32 @@ fun NotificationsPage(
             )
         }
 
-    AppBackHandler(
-        enabled = searching && !filtersVisible && !state.isSelecting,
-        onBack = closeSearch,
-    )
-    AppBackHandler(enabled = state.isSelecting, onBack = viewModel::endSelection)
+    AppBackHandler(enabled = searching && !filtersVisible, onBack = closeSearch)
 
     AppPage(
         title = strings.Title,
         listState = listState,
         itemSpacing = 12.dp,
         back = false,
-        contentHeader = {
-            NotificationsControls(
-                state,
-                viewModel::selectFilter,
-                viewModel::endSelection,
-                viewModel::markSelectedRead,
-                completeSelection,
-                showSelectionActions,
+        contentHeader = { NotificationsControls(state, viewModel::selectFilter) },
+        actions = {
+            ToolbarActions(
+                toolbarIcon(Lucide.Search, common.Search) {
+                    if (searching) {
+                        searchFocus.requestFocus()
+                        keyboard?.show()
+                    } else {
+                        searching = true
+                    }
+                },
+                toolbarIcon(Lucide.ListFilter, strings.FilterTitle) {
+                    hideKeyboard()
+                    filtersVisible = true
+                },
             )
         },
-        actions = {
-            val selectionMenu = state.isSelecting && !showSelectionActions
-            var expanded by remember(selectionMenu) { mutableStateOf(false) }
-            val anchor = rememberGlasmioMenuAnchorState()
-            Box {
-                ToolbarActions(
-                    if (!state.isSelecting)
-                        toolbarIcon(Lucide.Search, common.Search) {
-                            if (searching) {
-                                searchFocus.requestFocus()
-                                keyboard?.show()
-                            } else {
-                                searching = true
-                            }
-                        }
-                    else null,
-                    if (!state.isSelecting)
-                        toolbarIcon(Lucide.ListFilter, strings.FilterTitle) {
-                            hideKeyboard()
-                            filtersVisible = true
-                        }
-                    else null,
-                    if (canSelect)
-                        toolbarIcon(Lucide.ListChecks, strings.Select) {
-                            hideKeyboard()
-                            viewModel.startSelection()
-                        }
-                    else null,
-                    if (selectionMenu) {
-                        val label =
-                            if (state.isProcessing) strings.Processing
-                            else strings.SelectedCount(state.selectedThreadIds.size)
-                        GlasmioHeaderAction(
-                            "selection",
-                            "selection",
-                            label,
-                            { expanded = true },
-                            !state.isProcessing,
-                            anchor,
-                        ) {
-                            Text(label)
-                        }
-                    } else null,
-                )
-                if (selectionMenu)
-                    NotificationsSelectionMenu(
-                        state,
-                        anchor,
-                        expanded,
-                        { expanded = it },
-                        viewModel::endSelection,
-                        viewModel::markSelectedRead,
-                        completeSelection,
-                    )
-            }
-        },
         bottomContent =
-            if (searching && !state.isSelecting) {
+            if (searching) {
                 {
                     GlasmioSearchToolbar(
                         query = searchInput,
@@ -261,7 +192,6 @@ fun NotificationsPage(
             onRetryInitialLoad = viewModel::revalidate,
             onRetryWindow = viewModel::retryWindow,
             retryLabel = common.Retry,
-            onToggleSelection = viewModel::toggleSelection,
             rowKeys = rowKeys,
             onReconcileUncertain = viewModel::reconcileUncertain,
             onAcknowledgeUncertain = { acknowledgeUncertainConfirm = true },
@@ -300,29 +230,6 @@ fun NotificationsPage(
             threadActions = null
             viewModel.setDone(id, done)
         },
-    )
-
-    GlasmioAlertDialog(
-        visible = completionThreads.isNotEmpty(),
-        onDismissRequest = { completionThreads = emptySet() },
-        title = strings.ConfirmDone,
-        message = strings.ConfirmDoneMessage(completionThreads.size),
-        buttons =
-            listOf(
-                GlasmioAlertButtonSpec(
-                    common.Cancel,
-                    { completionThreads = emptySet() },
-                    GlasmioAlertButtonRole.Cancel,
-                ),
-                GlasmioAlertButtonSpec(
-                    strings.MarkDone,
-                    {
-                        viewModel.markSelectedDone(completionThreads)
-                        completionThreads = emptySet()
-                    },
-                    enabled = !state.isProcessing,
-                ),
-            ),
     )
 
     GlasmioAlertDialog(

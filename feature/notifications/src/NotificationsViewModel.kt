@@ -71,10 +71,7 @@ data class NotificationsUiState(
     val hasPrevious: Boolean = false,
     val loadError: Exception? = null,
     val appendError: String? = null,
-    val isProcessing: Boolean = false,
     val actionError: String? = null,
-    val isSelecting: Boolean = false,
-    val selectedThreadIds: Set<String> = emptySet(),
     val pendingThreadIds: Set<String> = emptySet(),
     val uncertainThreadIds: Set<String> = emptySet(),
 ) {
@@ -221,7 +218,7 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
     fun selectFilter(filter: NotificationFilter) {
         val state = mutableUiState.value
         if (state.filter == filter) return
-        observeQuery(state.clearSelectionRetry().copy(filter = filter, isSelecting = false, selectedThreadIds = emptySet()))
+        observeQuery(state.copy(filter = filter))
     }
 
     fun selectRepository(repository: String?) {
@@ -232,89 +229,34 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
         ) {
             return
         }
-        observeQuery(state.clearSelectionRetry().copy(repository = repository, isSelecting = false, selectedThreadIds = emptySet()))
+        observeQuery(state.copy(repository = repository))
     }
 
     fun selectReason(reason: NotificationReasonFilter) {
         val state = mutableUiState.value
         if (state.reasonFilter == reason) return
-        mutableUiState.value =
-            state
-                .clearSelectionRetry()
-                .copy(reasonFilter = reason, isSelecting = false, selectedThreadIds = emptySet())
-    }
-
-    fun startSelection() {
-        val state = mutableUiState.value
-        if (state.isProcessing || state.filter.done || state.isSelecting) return
-        mutableUiState.value = state.copy(isSelecting = true)
-    }
-
-    fun endSelection() {
-        val state = mutableUiState.value
-        if (!state.isSelecting) return
-        mutableUiState.value =
-            state.clearSelectionRetry().copy(isSelecting = false, selectedThreadIds = emptySet())
-    }
-
-    fun toggleSelection(threadId: String) {
-        val state = mutableUiState.value
-        if (
-            state.isProcessing ||
-                !state.isSelecting ||
-                state.visibleNotifications.none { it.threadId == threadId }
-        )
-            return
-        val selected = state.selectedThreadIds
-        mutableUiState.value =
-            state
-                .clearSelectionRetry()
-                .copy(
-                    selectedThreadIds =
-                        if (threadId in selected) selected - threadId else selected + threadId,
-                )
+        mutableUiState.value = state.copy(reasonFilter = reason)
     }
 
     /** 点开即后台同步已读，不把整页锁住，也不等待写请求后才导航。 */
     fun markOpened(notification: NotificationDto) {
         repository.rememberOpenedWork(account, notification)
         val threadId = notification.threadId ?: return
-        if (notification.unread && !uiState.value.isSelecting) process(ThreadAction(setOf(threadId), ThreadActionKind.MarkRead))
+        if (notification.unread) process(ThreadAction(setOf(threadId), ThreadActionKind.MarkRead))
     }
 
-    fun markSelectedRead() = processSelection(ThreadActionKind.MarkRead)
-
     fun setUnread(threadId: String, unread: Boolean) {
-        if (mutableUiState.value.isSelecting) return
         val action = if (unread) ThreadActionKind.MarkUnread else ThreadActionKind.MarkRead
         process(ThreadAction(setOf(threadId), action))
     }
 
     fun setDone(threadId: String, done: Boolean) {
-        if (mutableUiState.value.isSelecting) return
         val action = if (done) ThreadActionKind.MarkDone else ThreadActionKind.MarkUndone
         process(ThreadAction(setOf(threadId), action))
     }
 
-    fun markSelectedDone(threadIds: Set<String>) {
-        if (!mutableUiState.value.isSelecting) return
-        process(ThreadAction(threadIds.toSet(), ThreadActionKind.MarkDone, fromSelection = true))
-    }
-
     fun retryAction() {
         failedAction?.let(::process)
-    }
-
-    private fun processSelection(kind: ThreadActionKind) {
-        val state = mutableUiState.value
-        if (!state.isSelecting) return
-        process(ThreadAction(state.selectedThreadIds, kind, fromSelection = true))
-    }
-
-    private fun NotificationsUiState.clearSelectionRetry(): NotificationsUiState {
-        if (failedAction?.fromSelection != true) return this
-        failedAction = null
-        return copy(actionError = null)
     }
 
     private fun NotificationsUiState.query() =
@@ -355,10 +297,6 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
                 if (!matchesDone || !matchesRead) null
                 else notification.copy(unread = overlay.unread)
             }
-        val selected =
-            current.selectedThreadIds.intersect(baseNotifications.mapNotNullTo(mutableSetOf()) { it.threadId } + current.pendingThreadIds)
-        val stateWithValidRetry =
-            if (selected == current.selectedThreadIds) current else current.clearSelectionRetry()
         val error = cached.error as? Exception
         val previews =
             notifications
@@ -369,7 +307,7 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
                 }
                 .toMap()
         mutableUiState.value =
-            stateWithValidRetry.copy(
+            current.copy(
                 notifications = notifications,
                 previews = previews,
                 repositories = snapshot?.repositories.orEmpty(),
@@ -380,7 +318,6 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
                 hasPrevious = loadedFromPage > 1,
                 loadError = error.takeUnless { appending || failedWindow != null },
                 appendError = if (failedWindow != null) current.appendError else error.takeIf { appending }?.messageForUser(),
-                selectedThreadIds = selected,
                 uncertainThreadIds = pendingUncertainTargets.toSet(),
             )
     }
@@ -430,19 +367,14 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
 
     private fun process(action: ThreadAction) {
         val state = mutableUiState.value
-        if (
-            (action.fromSelection && state.isProcessing) ||
-                action.threadIds.isEmpty() ||
-                action.threadIds.any(String::isBlank)
-        )
-            return
+        if (action.threadIds.isEmpty() || action.threadIds.any(String::isBlank)) return
         val ids = action.threadIds - state.pendingThreadIds - state.uncertainThreadIds
         if (ids.isEmpty()) return
         val records = state.notifications.associateBy { it.threadId }
         val submitted = linkedMapOf<String, Boolean>()
         failedAction = null
-        mutableUiState.value = state.copy(isProcessing = state.isProcessing || action.fromSelection,
-            pendingThreadIds = state.pendingThreadIds + ids, actionError = null)
+        mutableUiState.value =
+            state.copy(pendingThreadIds = state.pendingThreadIds + ids, actionError = null)
         val coord = coordinator
         for (id in ids) {
             val row = records[id] ?: continue
@@ -482,8 +414,6 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
             val retryable = rejectedIds + notSentIds
             if (retryable.isNotEmpty() && state.query() == mutableUiState.value.query()) failedAction = action.copy(threadIds = retryable)
             val current = mutableUiState.value
-            val selected = current.selectedThreadIds - confirmedIds - uncertainIds
-            val selectionFinished = action.fromSelection && selected.isEmpty()
             val actionLabel = action.kind.label
             val errorText =
                 when {
@@ -506,9 +436,6 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
                 }
             mutableUiState.value =
                 current.copy(
-                    isSelecting = current.isSelecting && !selectionFinished,
-                    selectedThreadIds = selected,
-                    isProcessing = current.isProcessing && !action.fromSelection,
                     pendingThreadIds = current.pendingThreadIds - ids,
                     actionError = errorText,
                 )
@@ -519,7 +446,6 @@ class NotificationsViewModel(private val repository: NotificationsRepository) : 
     private data class ThreadAction(
         val threadIds: Set<String>,
         val kind: ThreadActionKind,
-        val fromSelection: Boolean = false,
     )
 
     private val ThreadActionKind.label: String

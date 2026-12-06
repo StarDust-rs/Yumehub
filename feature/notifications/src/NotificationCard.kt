@@ -52,8 +52,6 @@ import moe.yumeyuka.yumehub.ui.theme.WorkColors
 internal fun NotificationCard(
     notification: NotificationDto?,
     preview: NotificationPreviewDto?,
-    isSelecting: Boolean,
-    isSelected: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
 ) {
@@ -65,8 +63,6 @@ internal fun NotificationCard(
             NotificationCardContent(
                 notification,
                 preview,
-                isSelecting,
-                isSelected,
                 onClick,
                 onLongClick,
             )
@@ -78,8 +74,6 @@ internal fun NotificationCard(
 private fun NotificationCardContent(
     notification: NotificationDto,
     preview: NotificationPreviewDto?,
-    isSelecting: Boolean,
-    isSelected: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
 ) {
@@ -148,7 +142,7 @@ private fun NotificationCardContent(
                         state = write.state ?: write.confirmed?.state,
                     )
                 }
-                if (!isSelecting && notification.unread) {
+                if (notification.unread) {
                     Box(
                         Modifier.size(10.dp)
                             .background(ActivityColors.accent, CircleShape)
@@ -186,9 +180,6 @@ private fun NotificationCardContent(
                             color = colors.secondaryContent,
                             maxLines = 1,
                         )
-                    }
-                    if (isSelecting && isSelected) {
-                        AppIcon(Lucide.Check, contentDescription = null, size = 20.dp)
                     }
                 }
                 workMergeProgress(write.mergePhase)?.let {

@@ -19,6 +19,12 @@ val hasReleaseSigning =
     } &&
         rootProject.file(keystoreProperties.getProperty("keystore.path", "release.keystore")).isFile
 
+// The release workflow derives these from the git tag (v1 -> 1.0.0 / 10000) and passes them as
+// -PreleaseVersionName and -PreleaseVersionCode. Local builds fall back to the defaults.
+val releaseVersionName: String = (findProperty("releaseVersionName") as String?) ?: "1.0.0"
+val releaseVersionCode: Int =
+    (findProperty("releaseVersionCode") as String?)?.toIntOrNull() ?: 10000
+
 android {
     signingConfigs {
         create("release") {
@@ -45,11 +51,8 @@ android {
         // Glasmio requires API 33.
         minSdk = 33
         targetSdk = 37
-        // The release workflow derives these from the git tag (v1 -> 1.0.0, 10000) and passes
-        // them as -PreleaseVersionName and -PreleaseVersionCode.
-        versionCode =
-            providers.gradleProperty("releaseVersionCode").map(String::toInt).getOrElse(10000)
-        versionName = providers.gradleProperty("releaseVersionName").getOrElse("1.0.0")
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
 
         // Release package is arm64-v8a only: no 32-bit ABIs, no emulator ABIs.
         ndk {

@@ -20,4 +20,42 @@ The UI regressions are only part of the problem. Performance is even harder to a
 open a repository or pull request, a loading spinner appears before the content does. Rather than
 wait for the official app to be fixed and optimized, we decided to rewrite it from the ground up.
 
+## Status
+
+v1.0.0 is the first public release. It covers the day-to-day client features listed below;
+parity with every GitHub Mobile feature is the long-term goal, not a v1 promise. Check
+[CHANGELOG.md](../CHANGELOG.md) for what each release contains.
+
+## Features
+
+- GitHub OAuth sign-in with two-factor approval and multiple accounts
+- Home with favorites and your work items, explore feed, discovery and search
+- Repositories: files, branches, commit history, releases with in-app downloads, Actions and discussions
+- Issues and pull requests: lists, filters, detail, comments, metadata, checks, diffs and commits
+- Notifications, profiles, followers and starred repositories
+- Native Markdown rendering and a code viewer/editor
+- English and Simplified Chinese UI, link handling for github.com URLs
+
+## Install
+
+Download the signed `arm64-v8a` APK from the
+[Releases](https://github.com/YumeYuka/Yumehub/releases) page and verify it against
+`SHA256SUMS.txt`. Requires Android 13 (API 33) or newer.
+
+## Build
+
+```bash
+git clone --recurse-submodules https://github.com/YumeYuka/Yumehub.git
+cd Yumehub
+bash ./gradlew :app:assembleDebug
+```
+
+Dependencies from GitHub Packages (Miuix, Lucide) need a token: set `gpr.user` and
+`gpr.key` in `local.properties`, or export `GITHUB_ACTOR` and `GITHUB_TOKEN`. See
+[CONTRIBUTING.md](../CONTRIBUTING.md) for validation and [RELEASING.md](RELEASING.md) for
+cutting a release.
+
+## License
+
+[AGPLv3](../LICENSE)
 

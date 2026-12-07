@@ -45,8 +45,11 @@ android {
         // Glasmio requires API 33.
         minSdk = 33
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.1"
+        // The release workflow derives these from the git tag (v1 -> 1.0.0, 10000) and passes
+        // them as -PreleaseVersionName and -PreleaseVersionCode.
+        versionCode =
+            providers.gradleProperty("releaseVersionCode").map(String::toInt).getOrElse(10000)
+        versionName = providers.gradleProperty("releaseVersionName").getOrElse("1.0.0")
 
         // Release package is arm64-v8a only: no 32-bit ABIs, no emulator ABIs.
         ndk {

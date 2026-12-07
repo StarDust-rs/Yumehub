@@ -43,7 +43,7 @@ jobs:
           if [ "${EVENT_NAME}" = "push" ]; then
             tag="${REF_NAME}"
           else
-            tag="v0.0.0-manual.${GITHUB_RUN_NUMBER}"
+            tag="v0.0.1-manual.${GITHUB_RUN_NUMBER}"
           fi
           # v1 -> 1.0.0, v1.2 -> 1.2.0, v1.2.3 -> 1.2.3, v1.2.3-rc.1 -> 1.2.3-rc.1
           if [[ ! "${tag}" =~ ^v([0-9]+)(\.([0-9]+))?(\.([0-9]+))?(-[0-9A-Za-z.-]+)?$ ]]; then

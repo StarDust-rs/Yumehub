@@ -147,10 +147,10 @@ jobs:
             # Surface the actual Gradle failure as an annotation on the run.
             summary="$(
               {
-                sed -n '/What went wrong:/,/^\* Try:/p' gradle.log
-                grep -E '^e: |error:|Could not resolve|Could not GET|Received status code' gradle.log | head -n 20
+                sed -n '/What went wrong:/,/^\* Try:/p' gradle.log || true
+                grep -E '^e: |error:|Could not resolve|Could not GET|Received status code' gradle.log | head -n 20 || true
               } | head -n 60
-            )"
+            )" || true
             summary="${summary//'%'/'%25'}"
             summary="${summary//$'\r'/'%0D'}"
             summary="${summary//$'\n'/'%0A'}"

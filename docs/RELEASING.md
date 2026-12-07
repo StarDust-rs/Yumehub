@@ -17,9 +17,10 @@ pre-releases.
 | `v1.2.3` | `1.2.3` | `10203` |
 
 `versionCode = major * 10000 + minor * 100 + patch`, so keep minor and patch at 99 or lower.
-The version is passed to Gradle as `-PreleaseVersionName` and `-PreleaseVersionCode`, so you
-never edit `app/build.gradle.kts` to release. Android only installs an update when
-`versionCode` goes up.
+The workflow rewrites the `versionCode` and `versionName` lines in `app/build.gradle.kts` on
+the runner before building (nothing is committed back), so you never edit them to release.
+Android only installs an update when `versionCode` goes up. Local builds use the values
+checked into `app/build.gradle.kts`.
 
 ## Cutting a release
 
@@ -36,8 +37,9 @@ never edit `app/build.gradle.kts` to release. Android only installs an update wh
    appear under **Releases** when it finishes. If you created the release in the UI first,
    the files are attached to it and your notes are kept.
 
-To try the pipeline without publishing anything, run **Actions > Release > Run workflow**.
-It builds a signed release APK and uploads it as a workflow artifact only.
+To try the pipeline without publishing anything, run **Actions > Release > Run workflow**
+(optionally with a branch name to build). It builds a signed release APK and uploads it as a
+workflow artifact only. If a build fails, the Gradle error is shown as an annotation on the run.
 
 ## Repository secrets
 

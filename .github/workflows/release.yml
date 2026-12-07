@@ -139,16 +139,26 @@ jobs:
             echo "key.password=${KEY_PASSWORD}"
           } > signing.properties
 
-      - name: Assemble release
+      - name: Set version from tag
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
+          set -euo pipefail
+          sed -i -E \
+            -e "s/^([[:space:]]*versionCode = )[0-9]+$/\1${VERSION_CODE}/" \
+            -e "s/^([[:space:]]*versionName = )\"[^\"]*\"$/\1\"${VERSION_NAME}\"/" \
+            app/build.gradle.kts
+          grep -nE '^[[:space:]]*version(Code|Name) = ' app/build.gradle.kts
+          grep -qE "^[[:space:]]*versionCode = ${VERSION_CODE}$" app/build.gradle.kts
+          grep -qF "versionName = \"${VERSION_NAME}\"" app/build.gradle.kts
+
+      - name: Assemble release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           set -o pipefail
-          if ! bash ./gradlew --no-daemon :app:assembleRelease \
-            -PreleaseVersionName="${VERSION_NAME}" \
-            -PreleaseVersionCode="${VERSION_CODE}" 2>&1 | tee gradle.log; then
+          if ! bash ./gradlew --no-daemon :app:assembleRelease 2>&1 | tee gradle.log; then
             # Surface the actual Gradle failure as an annotation on the run.
             summary="$(
               {

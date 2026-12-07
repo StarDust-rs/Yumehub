@@ -11,8 +11,8 @@ internal fun LazyListScope.AboutScreen() {
     item(key = "about-app") { AboutAppSection() }
     item(key = "about-credits") {
         ListSection("开源组件") {
-            GlasmioListRow(title = "Glasmio", subtitle = "玻璃材质与 iOS 风格组件", detail = "0.1.2")
-            GlasmioListRow(title = "Miuix", subtitle = "文本组件", detail = "0.9.4")
+            GlasmioListRow(title = "Glasmio", subtitle = "玻璃材质与 iOS 风格组件", detail = "0.1.4")
+            GlasmioListRow(title = "Miuix", subtitle = "文本组件", detail = "0.9.5")
             GlasmioListRow(title = "Lucide", subtitle = "图标集", detail = "1.0.0")
             GlasmioListRow(title = "Jetpack Compose", subtitle = "UI 运行时", detail = "M3")
         }
@@ -40,7 +40,7 @@ private fun AboutAppSection() {
         }
 
     ListSection("应用") {
-        GlasmioListRow(title = "名称", detail = "Github")
+        GlasmioListRow(title = "名称", detail = "Yumehub")
         GlasmioListRow(title = "版本", detail = versionName)
         GlasmioListRow(title = "包名", detail = context.packageName, subtitle = null)
     }

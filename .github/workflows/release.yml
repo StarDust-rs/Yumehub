@@ -1,0 +1,237 @@
+---
+name: Release
+
+# Push a tag like v1, v1.2 or v1.2.3 (or publish a release in the GitHub UI) and this
+# builds the latest commit of the default branch and attaches the signed APK to the release.
+# Run it by hand (Actions > Release > Run workflow) for a signed test build with no release.
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  BUILD_TOOLS: 37.0.0
+
+jobs:
+  release:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Resolve version from tag
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "push" ]; then
+            tag="${REF_NAME}"
+          else
+            tag="v0.0.0-manual.${GITHUB_RUN_NUMBER}"
+          fi
+          # v1 -> 1.0.0, v1.2 -> 1.2.0, v1.2.3 -> 1.2.3, v1.2.3-rc.1 -> 1.2.3-rc.1
+          if [[ ! "${tag}" =~ ^v([0-9]+)(\.([0-9]+))?(\.([0-9]+))?(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag '${tag}' is not like v1, v1.2, v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[3]:-0}"
+          patch="${BASH_REMATCH[5]:-0}"
+          suffix="${BASH_REMATCH[6]:-}"
+          name="${major}.${minor}.${patch}${suffix}"
+          code=$((major * 10000 + minor * 100 + patch))
+          if [ "${minor}" -gt 99 ] || [ "${patch}" -gt 99 ]; then
+            echo "::error::minor and patch must be 99 or lower to fit versionCode"
+            exit 1
+          fi
+          {
+            echo "tag=${tag}"
+            echo "name=${name}"
+            echo "code=${code}"
+            echo "prerelease=$([ -n "${suffix}" ] && echo true || echo false)"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Building ${tag} as versionName=${name} versionCode=${code}"
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Always build the newest commit on the default branch, not the tagged commit.
+          ref: ${{ github.event.repository.default_branch }}
+          submodules: recursive
+
+      - name: Record built commit
+        id: commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "${GITHUB_OUTPUT}"
+
+      - name: Check signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::missing repository secret for ${name} (see docs/RELEASING.md)"
+              exit 1
+            fi
+          done
+
+      - name: Setup Java
+        uses: actions/setup-java@v6.1.0
+        with:
+          distribution: zulu
+          java-version: "25"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: >-
+            platform-tools platforms;android-37.2 build-tools;37.0.0
+            ndk;27.1.12297006 cmake;3.22.1
+
+      - name: Cache Gradle
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: >-
+            ${{ runner.os }}-gradle-${{ hashFiles(
+            'gradle/**', '**/*.gradle.kts', 'gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Configure local.properties
+        run: echo "sdk.dir=${ANDROID_SDK_ROOT}" > local.properties
+
+      - name: Restore release signing config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > release.keystore
+          {
+            echo "keystore.path=release.keystore"
+            echo "keystore.password=${KEYSTORE_PASSWORD}"
+            echo "key.alias=${KEY_ALIAS}"
+            echo "key.password=${KEY_PASSWORD}"
+          } > signing.properties
+
+      - name: Assemble release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          bash ./gradlew --no-daemon :app:assembleRelease \
+            -PreleaseVersionName="${VERSION_NAME}" \
+            -PreleaseVersionCode="${VERSION_CODE}"
+
+      - name: Verify and stage release files
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          rm -rf build/release-artifacts
+          mkdir -p build/release-artifacts
+
+          ls -la app/build/outputs/apk/release/
+          count=0
+          for apk in app/build/outputs/apk/release/*.apk; do
+            [ -f "$apk" ] || continue
+            count=$((count + 1))
+            "${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/apksigner" verify --verbose --print-certs "$apk"
+            badging="$("${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/aapt2" dump badging "$apk" | head -n1)"
+            echo "${badging}"
+            case "${badging}" in
+              *"versionName='${VERSION_NAME}'"*"versionCode='${VERSION_CODE}'"* | \
+              *"versionCode='${VERSION_CODE}'"*"versionName='${VERSION_NAME}'"*) ;;
+              *) echo "::error::APK version does not match ${VERSION_NAME} (${VERSION_CODE})"; exit 1 ;;
+            esac
+            out_name="Yumehub-${TAG}-arm64-v8a.apk"
+            if [ "$count" -gt 1 ]; then
+              out_name="Yumehub-${TAG}-arm64-v8a-${count}.apk"
+            fi
+            cp "$apk" "build/release-artifacts/${out_name}"
+          done
+          test "$count" -gt 0
+
+          for notices in app/build/outputs/apk/release/*-notices.zip; do
+            [ -f "$notices" ] || continue
+            cp "$notices" "build/release-artifacts/Yumehub-${TAG}-notices.zip"
+            break
+          done
+
+          (cd build/release-artifacts && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v5.0.0
+        with:
+          name: release-${{ steps.version.outputs.tag }}
+          path: build/release-artifacts/*
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Extract release notes
+        if: github.event_name == 'push'
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          awk -v v="${VERSION_NAME}" '
+            index($0, "## [" v "]") == 1 || index($0, "## " v) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > build/release-notes.md
+          if ! grep -q '[^[:space:]]' build/release-notes.md; then
+            echo "No CHANGELOG.md section for ${VERSION_NAME}; using generated notes."
+            : > build/release-notes.md
+          fi
+          printf '\nBuilt from commit %s.\n' "${SHA}" >> build/release-notes.md
+
+      - name: Publish GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            # Release was already created in the GitHub UI: attach the files, keep its notes.
+            gh release upload "${TAG}" build/release-artifacts/* --clobber
+          else
+            flags=()
+            [ "${PRERELEASE}" = "true" ] && flags+=(--prerelease)
+            gh release create "${TAG}" build/release-artifacts/* \
+              --title "Yumehub ${TAG}" \
+              --notes-file build/release-notes.md \
+              --generate-notes \
+              "${flags[@]}"
+          fi
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f release.keystore signing.properties

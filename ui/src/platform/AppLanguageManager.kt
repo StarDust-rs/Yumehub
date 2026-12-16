@@ -3,23 +3,40 @@ package moe.yumeyuka.yumehub.ui.platform
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Resources
+import android.os.Build
 import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import java.util.Locale
 import moe.yumeyuka.yumehub.locale.AppLanguage
 import moe.yumeyuka.yumehub.locale.AppLocaleManager
 
 object AppLanguageManager {
+    // Android 12 and older have no per-app language API, so the choice is kept in preferences.
+    private const val PrefsName = "app_language"
+    private const val LanguageKey = "language"
+
     fun current(context: Context): AppLanguage {
         val language =
-            localeManager(context).applicationLocales[0]?.language ?: return AppLanguage.System
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                localeManager(context).applicationLocales[0]?.language
+            } else {
+                prefs(context).getString(LanguageKey, null)
+            } ?: return AppLanguage.System
         return AppLanguage.entries.firstOrNull { it.languageTag.substringBefore('-') == language }
             ?: AppLanguage.System
     }
 
     fun apply(context: Context, language: AppLanguage) {
-        localeManager(context).applicationLocales =
-            if (language == AppLanguage.System) LocaleList.getEmptyLocaleList()
-            else LocaleList.forLanguageTags(language.languageTag)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            localeManager(context).applicationLocales =
+                if (language == AppLanguage.System) LocaleList.getEmptyLocaleList()
+                else LocaleList.forLanguageTags(language.languageTag)
+        } else {
+            val editor = prefs(context).edit()
+            if (language == AppLanguage.System) editor.remove(LanguageKey)
+            else editor.putString(LanguageKey, language.languageTag.substringBefore('-'))
+            editor.apply()
+        }
         syncLocale(language)
     }
 
@@ -40,8 +57,12 @@ object AppLanguageManager {
             AppLanguage.English -> Locale.ENGLISH
         }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun localeManager(context: Context): LocaleManager =
         requireNotNull(context.getSystemService(LocaleManager::class.java))
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
 }
 
 private fun systemLocale(): Locale =

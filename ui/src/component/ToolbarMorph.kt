@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import android.os.Build
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import androidx.compose.foundation.layout.Box
@@ -375,7 +376,7 @@ private fun ToolbarMorphGroup(
                                         if (reduced.value) 0f
                                         else 10.dp.toPx() * (1f - p).coerceIn(0f, 1f)
                                     renderEffect =
-                                        if (blur > .01f) {
+                                        if (blur > .01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                             RenderEffect.createBlurEffect(
                                                     blur,
                                                     blur,

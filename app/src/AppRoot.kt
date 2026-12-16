@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub
 
+import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -115,6 +116,7 @@ internal fun AppRoot(
         if (authState is AuthUiState.Authenticated && !loginOpen) {
             if (
                 !notificationPermissionRequested &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(
                         context,
                         Manifest.permission.POST_NOTIFICATIONS,

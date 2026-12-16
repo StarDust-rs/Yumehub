@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.notifier
 
+import android.os.Build
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -29,8 +30,9 @@ class AndroidTwoFactorNotifier(private val context: Context) : TwoFactorNotifier
     }
 
     override fun canNotify(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED) &&
             manager.areNotificationsEnabled() &&
             manager.getNotificationChannel(CHANNEL_ID)?.importance !=
                 NotificationManager.IMPORTANCE_NONE

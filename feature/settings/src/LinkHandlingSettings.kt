@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.feature.settings
 
+import android.os.Build
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -36,10 +37,15 @@ internal fun LinkHandlingSection() {
         fun refresh() {
             officialInstalled =
                 try {
-                    context.packageManager.getApplicationInfo(
-                        OfficialGithubPackage,
-                        PackageManager.ApplicationInfoFlags.of(0),
-                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        context.packageManager.getApplicationInfo(
+                            OfficialGithubPackage,
+                            PackageManager.ApplicationInfoFlags.of(0),
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        context.packageManager.getApplicationInfo(OfficialGithubPackage, 0)
+                    }
                     true
                 } catch (_: PackageManager.NameNotFoundException) {
                     false

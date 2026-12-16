@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.ui.navigation
 
+import android.os.Build
 import android.graphics.Shader
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -832,7 +833,7 @@ private fun NavHeaderGroup(
                                         recorded[0] = true
                                     }
                                     foreground.renderEffect =
-                                        if (blur > .01f) {
+                                        if (blur > .01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                             android.graphics.RenderEffect.createBlurEffect(
                                                     blur,
                                                     blur,

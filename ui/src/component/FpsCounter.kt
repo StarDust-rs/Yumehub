@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -64,7 +65,13 @@ fun FpsCounter(modifier: Modifier = Modifier) {
                     val duration =
                         activeFrameDurationNanos(
                             totalDuration = metrics.getMetric(FrameMetrics.TOTAL_DURATION),
-                            deadline = metrics.getMetric(FrameMetrics.DEADLINE),
+                            deadline =
+                                // Android 11 reports no deadline; budget one refresh period.
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    metrics.getMetric(FrameMetrics.DEADLINE)
+                                } else {
+                                    framePeriod
+                                },
                             refreshPeriod = framePeriod,
                             firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
                         )

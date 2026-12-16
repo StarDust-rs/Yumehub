@@ -70,6 +70,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash ./gradlew --no-daemon :app:assembleDebug
 
+      - name: Unit tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash ./gradlew --no-daemon testDebugUnitTest
+
       - name: Verify and stage APK
         env:
           EVENT_NAME: ${{ github.event_name }}

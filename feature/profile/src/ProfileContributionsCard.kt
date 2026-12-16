@@ -65,7 +65,8 @@ private fun ContributionCard(repository: ProfileRepository, account: String, log
     val flow = remember(resource) { resource.observe { RemoteFetch.Fresh(load()) } }
     GlasmioGroupedList(modifier = Modifier.padding(bottom = 12.dp)) {
         key(resource) {
-            val state by flow.collectAsStateWithLifecycle(initialValue = resource.state.value)
+            val initial = remember(resource) { resource.state.value }
+            val state by flow.collectAsStateWithLifecycle(initialValue = initial)
             val data = state.data
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 if (data != null) {

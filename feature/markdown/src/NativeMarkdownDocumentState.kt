@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import java.util.LinkedHashMap
@@ -174,7 +175,7 @@ internal fun rememberNativeMarkdownDocument(
     val viewportWidthCssPx = LocalConfiguration.current.screenWidthDp.toFloat().coerceAtLeast(1f)
     val documentCache: NativeMarkdownDocumentCacheViewModel =
         viewModel(key = "github-markdown-document-cache")
-    val session = repository.sessionRevision.value
+    val session by repository.sessionRevision.collectAsStateWithLifecycle()
     var retry by remember(request) { mutableIntStateOf(0) }
     val revision = remember(request, retry, viewerLogin) { NativeMarkdownRevision() }
     val cacheNamespace =

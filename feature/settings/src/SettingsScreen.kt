@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.feature.settings
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -209,24 +210,27 @@ private fun InterfaceSection(viewModel: SettingsPageViewModel) {
             tint = accent,
             icon = Lucide.PanelBottom,
         )
-        ToggleRow(
-            title = strings.LiquidGlass,
-            icon = Lucide.Droplets,
-            subtitle = strings.LiquidGlassHint,
-            checked = liquidGlassEnabled,
-            onCheckedChange = viewModel::setLiquidGlassEnabled,
-            tint = accent,
-            enabled = !reduceTransparency,
-        )
-        ToggleRow(
-            title = strings.Hdr,
-            subtitle = strings.HdrHint,
-            checked = glassHdrEnabled,
-            onCheckedChange = viewModel::setGlassHdrEnabled,
-            enabled = liquidGlassEnabled && !reduceTransparency,
-            tint = accent,
-            icon = Lucide.Sun,
-        )
+        // Glass effects need Android 12; hide switches that would do nothing below it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ToggleRow(
+                title = strings.LiquidGlass,
+                icon = Lucide.Droplets,
+                subtitle = strings.LiquidGlassHint,
+                checked = liquidGlassEnabled,
+                onCheckedChange = viewModel::setLiquidGlassEnabled,
+                tint = accent,
+                enabled = !reduceTransparency,
+            )
+            ToggleRow(
+                title = strings.Hdr,
+                subtitle = strings.HdrHint,
+                checked = glassHdrEnabled,
+                onCheckedChange = viewModel::setGlassHdrEnabled,
+                enabled = liquidGlassEnabled && !reduceTransparency,
+                tint = accent,
+                icon = Lucide.Sun,
+            )
+        }
         ToggleRow(
             title = strings.ReduceTransparency,
             icon = Lucide.Contrast,
@@ -235,17 +239,20 @@ private fun InterfaceSection(viewModel: SettingsPageViewModel) {
             onCheckedChange = viewModel::setReduceTransparency,
             tint = accent,
         )
-        ToggleRow(
-            title = strings.TopBarBlur,
-            subtitle =
-                if (reduceTransparency) strings.TopBarBlurReduceTransparencyOn
-                else strings.TopBarBlurDefault,
-            icon = Lucide.PanelTop,
-            checked = topBarBlurEnabled,
-            onCheckedChange = viewModel::setTopBarBlurEnabled,
-            enabled = !reduceTransparency,
-            tint = accent,
-        )
+        // Top bar blur uses runtime shaders (Android 13).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ToggleRow(
+                title = strings.TopBarBlur,
+                subtitle =
+                    if (reduceTransparency) strings.TopBarBlurReduceTransparencyOn
+                    else strings.TopBarBlurDefault,
+                icon = Lucide.PanelTop,
+                checked = topBarBlurEnabled,
+                onCheckedChange = viewModel::setTopBarBlurEnabled,
+                enabled = !reduceTransparency,
+                tint = accent,
+            )
+        }
     }
 }
 

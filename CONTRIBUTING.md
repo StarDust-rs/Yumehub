@@ -9,7 +9,7 @@ git clone --recurse-submodules https://github.com/YumeYuka/Yumehub.git
 ```
 
 For an existing checkout, run `git submodule update --init --recursive`.
-See the [README](README.md) for an overview of the project.
+See the [README](docs/README.md) for an overview of the project.
 
 ## Build and validation
 
@@ -35,3 +35,9 @@ Keep each change focused. Describe its behavior, scope, and validation in the
 pull request. Do not include credentials or local configuration files.
 
 Contributions are distributed under [AGPLv3](LICENSE).
+
+## Releases
+
+Push a tag like `v1` or `v1.2.3` to publish a signed release APK built from the latest
+default branch. See [docs/RELEASING.md](docs/RELEASING.md) for details and the required
+repository secrets.

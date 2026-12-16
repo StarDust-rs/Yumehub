@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package moe.yumeyuka.yumehub.ui.navigation
 
+import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -44,7 +45,11 @@ internal fun MiuixGlassTopAppBar(
     actions: @Composable () -> Unit = {},
 ) {
     val source =
-        if (LocalTopBarBlurEnabled.current && GlasmioTheme.appearance.usesBackdrop) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                LocalTopBarBlurEnabled.current &&
+                GlasmioTheme.appearance.usesBackdrop
+        ) {
             LocalGlassBackdrop.current as? LayerBackdrop
         } else {
             null

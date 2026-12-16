@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -35,9 +36,9 @@ fun PageRefreshEffect(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val cache: CachedDataRepository = koinInject()
     val tokens: TokenStore = koinInject()
-    val account = tokens.accountLogin.value
+    val account by tokens.accountLogin.state.collectAsStateWithLifecycle()
     if (account.isBlank()) return
-    val generation = tokens.sessionGeneration.value
+    val generation by tokens.sessionGeneration.collectAsStateWithLifecycle()
     val changes = remember(cache, account, generation) { cache.changes(account) }
     val gate =
         remember(page, owner, changes) { page?.refreshGate(owner to changes) ?: PageRefreshGate() }

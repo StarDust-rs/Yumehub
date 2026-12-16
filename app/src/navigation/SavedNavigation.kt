@@ -1,6 +1,7 @@
 package moe.yumeyuka.yumehub.navigation
 
 import android.os.Bundle
+import androidx.core.os.BundleCompat
 import androidx.core.os.bundleOf
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.core.model.GithubRepositoryLocation
@@ -236,7 +237,7 @@ internal fun AppNavigationComponent.saveNavigation(session: String): Bundle? {
 internal fun Bundle.restoreNavigation(session: String): RestoredNavigation? {
     if (session != getString("session")) return null
     val routes = ArrayList<AppRoute>()
-    for (entry in getParcelableArrayList("routes", Bundle::class.java).orEmpty()) {
+    for (entry in BundleCompat.getParcelableArrayList(this, "routes", Bundle::class.java).orEmpty()) {
         routes.add(
             try {
                 entry.route()

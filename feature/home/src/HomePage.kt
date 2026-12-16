@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
@@ -31,16 +30,17 @@ import moe.yumeyuka.yumehub.data.cache.MutationKind
 import moe.yumeyuka.yumehub.data.cache.PendingMutationSummary
 import moe.yumeyuka.yumehub.locale.AppStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.ListSection
-import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
-import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
-import moe.yumeyuka.yumehub.ui.component.RepositoryRow
-import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
-import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
 import moe.yumeyuka.yumehub.ui.component.MutationAcknowledgementDialog
+import moe.yumeyuka.yumehub.ui.component.OfflineEmptyState
+import moe.yumeyuka.yumehub.ui.component.RepositoryRow
+import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
+import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
+import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
 import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
 import org.koin.androidx.compose.koinViewModel
@@ -136,11 +136,15 @@ fun HomePage(
             ListSection(strings.Favorites) {
                 val failure = (state as? HomeFavoritesState.Error)?.cause
                 if (failure != null) {
-                    if (failure.isEmptyStateNetworkFailure()) {
-                        OfflineEmptyState()
-                    } else {
-                        EmptyState(scene = EmptyScene.Inbox, title = strings.FavoritesLoadFailed)
-                    }
+                    GlasmioListRow(
+                        title =
+                            if (failure.isEmptyStateNetworkFailure()) common.NoOfflineData
+                            else strings.FavoritesLoadFailed,
+                        detail = common.Retry,
+                        showDisclosure = false,
+                        showTopSeparator = false,
+                        onClick = viewModel::retry,
+                    )
                 }
                 LoadingContent(
                     loading = state == HomeFavoritesState.Loading,
@@ -151,7 +155,8 @@ fun HomePage(
                         GlasmioListRow(
                             title = strings.NoFavorites,
                             subtitle = strings.FavoritesHint,
-                            systemName = null,
+                            showDisclosure = false,
+                            showTopSeparator = false,
                         )
                     } else
                         Column {
@@ -181,13 +186,15 @@ fun HomePage(
             editingWork = false
         },
     )
-    PendingMutationsSheet(
-        visible = pendingSheetVisible && pendingMutations.isNotEmpty(),
-        pending = pendingMutations,
-        allStrings = allStrings,
-        onDismiss = { pendingSheetVisible = false },
-        onAcknowledge = { acknowledgeCandidate = it },
-    )
+    if (pendingMutations.isNotEmpty()) {
+        PendingMutationsSheet(
+            visible = pendingSheetVisible,
+            pending = pendingMutations,
+            allStrings = allStrings,
+            onDismiss = { pendingSheetVisible = false },
+            onAcknowledge = { acknowledgeCandidate = it },
+        )
+    }
     acknowledgeCandidate?.let { candidate ->
         MutationAcknowledgementDialog(
             onDismiss = { acknowledgeCandidate = null },
@@ -228,9 +235,7 @@ private fun PendingMutationsSheet(
         },
     ) {
         Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             GlasmioGroupedList {

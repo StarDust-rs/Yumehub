@@ -9,15 +9,15 @@ data class ProfileDto(
     val login: String,
     val name: String? = null,
     val avatarUrl: String? = null,
-    val pronouns: String? = null,
     val bio: String? = null,
     val company: String? = null,
     val location: String? = null,
     val websiteUrl: String? = null,
     val email: String? = null,
+    val twitterUsername: String? = null,
+    val isHireable: Boolean = false,
     val status: ProfileStatusDto? = null,
     val socialAccounts: List<ProfileSocialAccountDto> = emptyList(),
-    val badges: List<ProfileBadgeDto> = emptyList(),
     val followers: Int = 0,
     val following: Int = 0,
     val viewerIsFollowing: Boolean? = null,
@@ -51,5 +51,3 @@ data class ProfileOrganizationDto(
 )
 
 @Serializable data class ProfileSocialAccountDto(val url: String)
-
-@Serializable data class ProfileBadgeDto(val name: String, val imageUrl: String)

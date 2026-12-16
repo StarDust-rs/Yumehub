@@ -22,14 +22,16 @@ import io.github.yumeyucca.lucide.UsersRound
 import moe.yumeyuka.yumehub.data.api.dto.WorkProperty
 import moe.yumeyuka.yumehub.data.api.dto.WorkPropertyOption
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
+import moe.yumeyuka.yumehub.ui.component.MutationAcknowledgementDialog
 import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
 import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
 import moe.yumeyuka.yumehub.ui.component.SectionHeader
+import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.placeholders.TextPlaceholder
-import moe.yumeyuka.yumehub.ui.component.MutationAcknowledgementDialog
 
 @Composable
 internal fun WorkReviewRequestsSheet(
@@ -141,12 +143,11 @@ internal fun WorkReviewRequestsSheet(
                     shown.available.isEmpty()
             ) {
                 item("review-requests-empty") {
-                    GlasmioGroupedList {
-                        GlasmioListRow(
-                            title = strings.NoPropertyOptions,
-                            showTopSeparator = false,
-                        )
-                    }
+                    EmptyState(
+                        scene =
+                            if (editor.query.isBlank()) EmptyScene.Inbox else EmptyScene.Search,
+                        title = strings.NoPropertyOptions,
+                    )
                 }
             }
         }

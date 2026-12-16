@@ -1,30 +1,29 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
 import android.content.Context
-import androidx.compose.ui.unit.IntSize
 import com.github.panpf.sketch.cache.CacheKeyMapper
 import com.github.panpf.sketch.request.ImageRequest
 
-/** 三层缓存均绑定当前正文资源作用域，同时保留 Sketch 默认的尺寸、变换等键。 */
+/**
+ * 三层缓存均绑定当前会话资源作用域，并固定统一的解码上限：
+ * 1. 预取与正文 AsyncImage 共享同一缓存键，避免二次解码与闪烁；
+ * 2. Sketch 默认 LESS_PIXELS 不会放大小图，同时将超大原图约束在安全像素预算内。
+ */
 internal fun nativeMarkdownImageRequest(
     context: Context,
     url: String,
     resourceNamespace: String,
-    displaySize: IntSize = IntSize.Zero,
 ): ImageRequest {
     val mapper = NativeMarkdownImageCacheKeyMapper(resourceNamespace)
-    return ImageRequest.Builder(context, url)
+    return ImageRequest.Builder(context.applicationContext, url)
         .downloadCacheKeyMapper(mapper)
         .resultCacheKeyMapper(mapper)
         .memoryCacheKeyMapper(mapper)
-        .apply {
-            // AsyncImage 默认只解析首次占位尺寸；正文取得固有尺寸后必须重新按物理像素解码。
-            if (displaySize.width > 0 && displaySize.height > 0) {
-                size(displaySize.width, displaySize.height)
-            }
-        }
+        .size(IntrinsicProbeSize, IntrinsicProbeSize)
         .build()
 }
+
+private const val IntrinsicProbeSize = 2048
 
 private data class NativeMarkdownImageCacheKeyMapper(private val namespace: String) :
     CacheKeyMapper {

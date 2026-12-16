@@ -25,6 +25,7 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -60,8 +61,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -132,7 +135,6 @@ import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
-import io.github.neoruaa.glasmio.glass.rememberCrossWindowBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
@@ -153,6 +155,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.yumeyuka.yumehub.locale.LocalAppStrings
 
 private val CapsuleLoupeHeight = 48.dp
 
@@ -160,6 +163,14 @@ private val CapsuleLoupeHeight = 48.dp
 private val CaretWidth = 2.dp
 private val CaretHeight = 24.dp
 private val HandleRadius = 9.dp
+private val HandleTouchSize = 48.dp
+private val TransparentSelectionColors = TextSelectionColors(Color.Transparent, Color.Transparent)
+private val FastFollowLoupeMotion =
+    GlasmioLoupeMotion(
+        followLowPass = 1f,
+        followDampingRatio = 1f,
+        followResponseSeconds = 0.08f,
+    )
 
 internal val LocalGlasmioTextEditingHost =
     staticCompositionLocalOf<GlasmioTextEditingHost?> { null }
@@ -189,17 +200,6 @@ internal fun rememberGlasmioTextEditingHost(): GlasmioTextEditingHost {
     val windowView = LocalView.current.rootView
     val recording = rememberLayerBackdrop()
     return remember(windowView, recording) { GlasmioTextEditingHost(windowView, recording) }
-}
-
-/** A modal must own its chrome in its own window, rather than using the activity overlay. */
-@Composable
-internal fun GlasmioTextEditingWindow(backdrop: Backdrop, content: @Composable () -> Unit) {
-    if (LocalGlasmioTextEditingHost.current == null) content()
-    else
-        GlasmioTextSelectionHost(
-            backdrop = rememberCrossWindowBackdrop(backdrop),
-            content = content,
-        )
 }
 
 /**
@@ -236,6 +236,8 @@ fun GlasmioEditableText(
     revealSelection: Boolean = false,
     wordWrap: Boolean = true,
     lineNumbers: Boolean = false,
+    onLinePress: ((Int) -> Unit)? = null,
+    lineAge: ((Int) -> Int?)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     topViewportInset: Dp = 0.dp,
     bottomViewportInset: Dp = 0.dp,
@@ -253,6 +255,7 @@ fun GlasmioEditableText(
     val host = LocalGlasmioTextEditingHost.current
     val view = LocalView.current
     val source = value.text
+    val pressLine by rememberUpdatedState(onLinePress)
     val latestSource by rememberUpdatedState(source)
     val visibleCallback by rememberUpdatedState(onVisibleTextRange)
     val formatter =
@@ -345,7 +348,9 @@ fun GlasmioEditableText(
     val realWindow = LocalWindowInfo.current
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val keyboardVisible by rememberUpdatedState(WindowInsets.ime.getBottom(density) > 0)
+    val imeInsets = WindowInsets.ime
+    val keyboardVisibleState =
+        remember(imeInsets, density) { derivedStateOf { imeInsets.getBottom(density) > 0 } }
     val focusRequester = remember { FocusRequester() }
     val layoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
@@ -451,10 +456,21 @@ fun GlasmioEditableText(
             snapshotFlow { editor.layout?.layoutInput?.text?.text == value.text }.first { it }
             if (editor.pointerScreen == null) {
                 editor.cursorRect(value.selection.end)?.let { rect ->
+                    val bottomInset = with(density) { bottomViewportInset.toPx() }
+                    // Keep the start of a linked code range visible, showing the entire range when
+                    // possible.
+                    val rangeBottom =
+                        if (readOnly && syntaxPainter != null && value.selection.reversed) {
+                            val last =
+                                editor.cursorRect(value.selection.start)?.bottom ?: rect.bottom
+                            val available =
+                                editor.viewportSize.height - editor.topViewportInsetPx - bottomInset
+                            last.coerceAtMost(rect.top + available - 1f).coerceAtLeast(rect.bottom)
+                        } else rect.bottom
                     bringIntoView.bringIntoView(
                         rect.copy(
                             top = rect.top - editor.topViewportInsetPx,
-                            bottom = rect.bottom + with(density) { bottomViewportInset.toPx() },
+                            bottom = rangeBottom + bottomInset,
                         ),
                     )
                 }
@@ -545,7 +561,7 @@ fun GlasmioEditableText(
                         val preserveTap =
                             !doubleTap &&
                                 !editor.readOnly &&
-                                !keyboardVisible &&
+                                !keyboardVisibleState.value &&
                                 screen != null &&
                                 editor.selectionContains(screen)
                         // Observe DOWN without consuming it: Foundation must still receive double
@@ -654,7 +670,7 @@ fun GlasmioEditableText(
         LocalTextToolbar provides editor.legacyAdapter,
         LocalTextContextMenuToolbarProvider provides editor.modernAdapter,
         // Hide the native selection drawing without hiding real window focus from the IME.
-        LocalTextSelectionColors provides TextSelectionColors(Color.Transparent, Color.Transparent),
+        LocalTextSelectionColors provides TransparentSelectionColors,
     ) {
         NativeEditorField(
             value = value,
@@ -698,24 +714,34 @@ fun GlasmioEditableText(
             cursorBrush = SolidColor(Color.Transparent),
             decorator = { nativeInner ->
                 decorationBox {
+                    val textMeasurer = rememberTextMeasurer(cacheSize = 128)
                     val maximumHeight =
-                        if (!singleLine && maxLines != Int.MAX_VALUE) {
-                            // Match Foundation's reference-font line cap without clipping its inner
-                            // layout.
-                            val paragraph =
-                                rememberTextMeasurer()
-                                    .measure(
-                                        AnnotatedString("HHHHHHHHHH\nHHHHHHHHHH\nHHHHHHHHHH"),
-                                        style = textStyle,
-                                    )
-                                    .multiParagraph
-                            val height =
-                                paragraph.getLineHeight(0) +
-                                    paragraph.getLineHeight(1) * maxOf(maxLines - 2, 0) +
-                                    paragraph.getLineHeight(2) * minOf(maxLines - 1, 1)
-                            with(density) { height.roundToInt().toDp() }
-                        } else Dp.Infinity
-                    val textMeasurer = rememberTextMeasurer()
+                        remember(singleLine, maxLines, textStyle, density, textMeasurer) {
+                            if (!singleLine && maxLines != Int.MAX_VALUE) {
+                                // Match Foundation's reference-font line cap without clipping its
+                                // inner layout.
+                                val paragraph =
+                                    textMeasurer
+                                        .measure(
+                                            AnnotatedString("HHHHHHHHHH\nHHHHHHHHHH\nHHHHHHHHHH"),
+                                            style = textStyle,
+                                        )
+                                        .multiParagraph
+                                val height =
+                                    paragraph.getLineHeight(0) +
+                                        paragraph.getLineHeight(1) * maxOf(maxLines - 2, 0) +
+                                        paragraph.getLineHeight(2) * minOf(maxLines - 1, 1)
+                                with(density) { height.roundToInt().toDp() }
+                            } else Dp.Infinity
+                        }
+                    val activeGutterStyle =
+                        remember(textStyle, colors.content) {
+                            textStyle.copy(color = colors.content)
+                        }
+                    val inactiveGutterStyle =
+                        remember(textStyle, colors.secondaryContent) {
+                            textStyle.copy(color = colors.secondaryContent)
+                        }
                     val gutterSnapshot =
                         remember(editor, password, wordWrap, textStyle) {
                             mutableStateOf<TextGutterSnapshot?>(null)
@@ -762,10 +788,21 @@ fun GlasmioEditableText(
                         }
                     }
                     val gutterWidth =
-                        if (lineNumbers && !singleLine) {
-                            textMeasurer.measure("9".repeat(gutterDigits), textStyle).size.width +
-                                with(density) { 24.dp.roundToPx() }
-                        } else 0
+                        remember(
+                            lineNumbers,
+                            singleLine,
+                            gutterDigits,
+                            textStyle,
+                            density,
+                            textMeasurer,
+                        ) {
+                            if (lineNumbers && !singleLine) {
+                                textMeasurer
+                                    .measure("9".repeat(gutterDigits), textStyle)
+                                    .size
+                                    .width + with(density) { 24.dp.roundToPx() }
+                            } else 0
+                        }
                     BoxWithConstraints(
                         Modifier.heightIn(max = maximumHeight),
                         propagateMinConstraints = true,
@@ -876,7 +913,48 @@ fun GlasmioEditableText(
                                         .then(scrolling),
                                 content = {
                                     if (gutterWidth > 0) {
-                                        Canvas(Modifier.clipToBounds()) {
+                                        val gutterInput =
+                                            if (onLinePress == null) Modifier
+                                            else
+                                                Modifier.pointerInput(
+                                                    gutterSnapshot,
+                                                    topPaddingPx,
+                                                ) {
+                                                    fun inspect(point: Offset) {
+                                                        val snapshot =
+                                                            gutterSnapshot.value ?: return
+                                                        if (snapshot.mapping.source != latestSource)
+                                                            return
+                                                        val y =
+                                                            point.y + scroll.value -
+                                                                topPaddingPx -
+                                                                editor.textOrigin.y
+                                                        val layout = snapshot.layout
+                                                        if (
+                                                            y < 0 ||
+                                                                y >=
+                                                                    layout.getLineBottom(
+                                                                        layout.lineCount - 1,
+                                                                    )
+                                                        )
+                                                            return
+                                                        val visual =
+                                                            layout.getLineForVerticalPosition(y)
+                                                        val offset =
+                                                            snapshot.mapping.transformedToOriginal(
+                                                                layout.getLineStart(visual),
+                                                            )
+                                                        pressLine?.invoke(
+                                                            (snapshot.index?.lineAt(offset)
+                                                                ?: visual) + 1,
+                                                        )
+                                                    }
+                                                    detectTapGestures(
+                                                        onTap = ::inspect,
+                                                        onLongPress = ::inspect,
+                                                    )
+                                                }
+                                        Canvas(Modifier.clipToBounds().then(gutterInput)) {
                                             val snapshot = gutterSnapshot.value ?: return@Canvas
                                             val result = snapshot.layout
                                             val visibleTop =
@@ -934,15 +1012,31 @@ fun GlasmioEditableText(
                                                                 )
                                                         result.getLineForOffset(transformed)
                                                     }
+                                                lineAge?.invoke(line + 1)?.let { age ->
+                                                    val y =
+                                                        topPaddingPx + editor.textOrigin.y -
+                                                            scroll.value
+                                                    drawRect(
+                                                        colors.accent.copy(
+                                                            alpha = 1f - (age - 1) * 0.09f,
+                                                        ),
+                                                        Offset(
+                                                            0f,
+                                                            y + result.getLineTop(visualLine),
+                                                        ),
+                                                        androidx.compose.ui.geometry.Size(
+                                                            3.dp.toPx(),
+                                                            result.getLineBottom(visualLine) -
+                                                                result.getLineTop(visualLine),
+                                                        ),
+                                                    )
+                                                }
                                                 val label =
                                                     textMeasurer.measure(
                                                         (line + 1).toString(),
-                                                        textStyle.copy(
-                                                            color =
-                                                                if (line == snapshot.currentLine)
-                                                                    colors.content
-                                                                else colors.secondaryContent,
-                                                        ),
+                                                        if (line == snapshot.currentLine)
+                                                            activeGutterStyle
+                                                        else inactiveGutterStyle,
                                                     )
                                                 drawText(
                                                     label,
@@ -1146,7 +1240,7 @@ internal class GlasmioTextEditor(
     var decoration: LayoutCoordinates? = null
     var viewport: LayoutCoordinates? = null
     var gutterWidthPx by mutableIntStateOf(0)
-    var topViewportInsetPx by mutableStateOf(0f)
+    var topViewportInsetPx by mutableFloatStateOf(0f)
     var viewportSize by mutableStateOf(androidx.compose.ui.unit.IntSize.Zero)
     var positionVersion by mutableIntStateOf(0)
     private var contentScreenBounds: Rect? = null
@@ -1493,16 +1587,14 @@ internal class GlasmioTextEditor(
         val offset = result.getOffsetForPosition(local)
         val cursor = result.getCursorRect(offset.coerceIn(0, result.layoutInput.text.length))
         magnifierSource =
-            node
-                .localToScreen(Offset(local.x, cursor.center.y) + textOrigin)
-                .copy(
-                    x = point.x,
-                    y =
-                        node
-                            .localToScreen(cursor.center + textOrigin)
-                            .y
-                            .coerceIn(viewport.top, viewport.bottom),
-                )
+            Offset(
+                x = point.x,
+                y =
+                    node
+                        .localToScreen(cursor.center + textOrigin)
+                        .y
+                        .coerceIn(viewport.top, viewport.bottom),
+            )
         magnifierOrigin = cursor.size
         magnifierRetainedSource = magnifierSource
     }
@@ -1804,12 +1896,7 @@ internal fun GlasmioTextEditingOverlay(host: GlasmioTextEditingHost, backdrop: B
         lensSize = DpSize(132.dp, CapsuleLoupeHeight),
         verticalOffset = 44.dp,
         // 默认 motion 是 iOS 镜头观感（约 35dp 滞后），拖选时明显不跟手，这里收紧到单帧级跟随。
-        motion =
-            GlasmioLoupeMotion(
-                followLowPass = 1f,
-                followDampingRatio = 1f,
-                followResponseSeconds = 0.08f,
-            ),
+        motion = FastFollowLoupeMotion,
         // A caret and a selection widget replay the opening passes when they swap mid-gesture.
         identity = editor.value.selection.collapsed,
         tracking = liveSource != null,
@@ -1826,9 +1913,10 @@ private fun GlasmioEditingHandle(
 ) {
     val density = LocalDensity.current
     val color = LocalGlassColors.current.accent
-    val halfTouch = with(density) { 24.dp.toPx() }
+    val halfTouch = with(density) { HandleTouchSize.toPx() / 2f }
     val radius = with(density) { HandleRadius.toPx() }
     val collapsed = editor.value.selection.collapsed
+    val strings = LocalAppStrings.current.EditorMenu
     val shape = editingHandleShape(editor.value.selection, start)
     val tip = Offset(halfTouch, halfTouch) - editingHandleHeadOffset(shape, radius)
     val path = remember(shape, radius) { editingHandlePath(shape, radius) }
@@ -1838,10 +1926,14 @@ private fun GlasmioEditingHandle(
                 val position = if (collapsed) editor.drawnCaretHandleTip(root) ?: anchor else anchor
                 IntOffset((position.x - tip.x).roundToInt(), (position.y - tip.y).roundToInt())
             }
-            .size(48.dp)
+            .size(HandleTouchSize)
             .semantics {
                 contentDescription =
-                    if (editor.value.selection.collapsed) "光标" else if (start) "选区起点" else "选区终点"
+                    when {
+                        collapsed -> strings.Caret
+                        start -> strings.SelectionStart
+                        else -> strings.SelectionEnd
+                    }
             }
             .pointerInput(editor, start) {
                 awaitEachGesture {

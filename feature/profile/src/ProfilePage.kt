@@ -24,6 +24,7 @@ fun ProfilePage(
     accounts: List<AccountAvatar>,
     onAddAccount: () -> Unit,
     onSwitchAccount: (String) -> Unit,
+    onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFollowing: () -> Unit,
     onOpenRepositories: (String, Boolean) -> Unit,
@@ -49,22 +50,26 @@ fun ProfilePage(
     ) {
         viewModel.refresh()
     }
+    val profile = (state as? ProfileUiState.Content)?.profile
+    val readmeDocument = rememberProfileReadmeDocument(profile)
     AppPage(
         title = strings.Profile.Title,
         showTitle = false,
         back = true,
         horizontalPadding = 12.dp,
-        itemSpacing = 12.dp,
+        itemSpacing = 0.dp,
         actions = { ProfileAccountMenu(accounts, onAddAccount, onSwitchAccount) },
         backgroundColor = GlasmioTheme.colors.groupedBackground,
     ) {
         ProfileAccountContent(
             state = state,
             strings = strings.Profile,
+            readmeDocument = readmeDocument,
             readmeRetrying = readmeRetrying,
             onRetryProfile = viewModel::refresh,
             onRetryReadme = viewModel::retryReadme,
             onEditStatus = viewModel::openStatusEditor,
+            onEditProfile = onEditProfile,
             onOpenSettings = onOpenSettings,
             onOpenFollowing = onOpenFollowing,
             onOpenRepositories = onOpenRepositories,

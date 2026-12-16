@@ -258,6 +258,17 @@ internal class WorkDetailGraphQl(
             } else {
                 emptyList()
             }
+        val canWrite = repo.graphText("viewerPermission") in WorkDetailWritePermissions
+        val checksObj = if (isPull) node.graphObject("requiredStatusChecks") else null
+        val checksCount = checksObj?.requiredInt("totalCount")
+        val statusChecks =
+            checksObj?.graphNodes()?.map {
+                PullRequestStatusCheckDto(
+                    name = it.graphRequiredText("context"),
+                    state = it.graphRequiredText("state"),
+                    description = it.graphText("description"),
+                )
+            } ?: emptyList()
         return CollaborationItemDto(
             number = node.requiredInt("number"),
             title = node.graphRequiredText("title"),
@@ -300,20 +311,15 @@ internal class WorkDetailGraphQl(
             mergedAt = if (isPull) node.graphText("mergedAt") else null,
             commitCount =
                 if (isPull) node.graphObject("commits").requiredInt("totalCount") else null,
-            reviewCount =
-                if (isPull) (node["reviews"] as? JsonObject)?.requiredInt("totalCount") else null,
             changedFiles = if (isPull) node.requiredInt("changedFiles") else null,
             additions = if (isPull) node.requiredInt("additions") else null,
             deletions = if (isPull) node.requiredInt("deletions") else null,
             mergeable = if (isPull) node.graphRequiredText("mergeable") else null,
             viewerCanEdit = node.flag("viewerCanUpdate"),
             viewerCanClose = node.flag("viewerCanClose"),
-            viewerCanModerate =
-                repo.graphText("viewerPermission") in setOf("WRITE", "MAINTAIN", "ADMIN"),
-            viewerCanChangeBase =
-                isPull && repo.graphText("viewerPermission") in setOf("WRITE", "MAINTAIN", "ADMIN"),
-            viewerCanMerge =
-                isPull && repo.graphText("viewerPermission") in setOf("WRITE", "MAINTAIN", "ADMIN"),
+            viewerCanModerate = canWrite,
+            viewerCanChangeBase = isPull && canWrite,
+            viewerCanMerge = isPull && canWrite,
             mergeCommitAllowed = isPull && repo.flag("mergeCommitAllowed"),
             squashMergeAllowed = isPull && repo.flag("squashMergeAllowed"),
             rebaseMergeAllowed = isPull && repo.flag("rebaseMergeAllowed"),
@@ -326,25 +332,10 @@ internal class WorkDetailGraphQl(
                 if (isPull) (node["viewerLatestReview"] as? JsonObject)?.graphText("state")
                 else null,
             viewerReviewRequested = isPull && node["viewerLatestReviewRequest"] is JsonObject,
-            requiredStatusCheckCount =
-                if (isPull) node.graphObject("requiredStatusChecks").requiredInt("totalCount")
-                else null,
+            requiredStatusCheckCount = checksCount,
             allStatusChecksPassed =
-                isPull &&
-                    node.graphObject("requiredStatusChecks").requiredInt("totalCount") > 0 &&
-                    node.graphObject("requiredStatusChecks").graphNodes().all {
-                        it.graphRequiredText("state") == "SUCCESS"
-                    },
-            requiredStatusChecks =
-                if (isPull)
-                    node.graphObject("requiredStatusChecks").graphNodes().map {
-                        PullRequestStatusCheckDto(
-                            name = it.graphRequiredText("context"),
-                            state = it.graphRequiredText("state"),
-                            description = it.graphText("description"),
-                        )
-                    }
-                else emptyList(),
+                isPull && (checksCount ?: 0) > 0 && statusChecks.all { it.state == "SUCCESS" },
+            requiredStatusChecks = statusChecks,
         )
     }
 
@@ -383,34 +374,6 @@ internal class WorkDetailGraphQl(
         content: GithubReactionContent,
         reacted: Boolean,
     ): List<GithubReactionGroup> = session.toggleGithubReaction(subjectId, content, reacted)
-
-    suspend fun comments(after: String?): GithubGraphQlPage<CollaborationCommentDto> {
-        val data =
-            session.execute(
-                CommentsQuery,
-                variables { put("after", after?.let(::JsonPrimitive) ?: JsonNull) },
-            )
-        val connection =
-            data.graphObject("repository").graphObject("issueOrPullRequest").graphObject("comments")
-        return GithubGraphQlPage(
-            connection.graphNodes().map(::comment),
-            connection.graphCursor(after),
-        )
-    }
-
-    suspend fun reviews(after: String?): GithubGraphQlPage<PullRequestReviewDto> {
-        val data =
-            session.execute(
-                ReviewsQuery,
-                variables { put("after", after?.let(::JsonPrimitive) ?: JsonNull) },
-            )
-        val connection =
-            data.graphObject("repository").graphObject("pullRequest").graphObject("reviews")
-        return GithubGraphQlPage(
-            connection.graphNodes().map(::review),
-            connection.graphCursor(after),
-        )
-    }
 
     suspend fun commits(head: String, after: String?): GithubGraphQlPage<RepositoryActivityEntry> {
         val data =
@@ -633,9 +596,7 @@ internal class WorkDetailGraphQl(
     }
 
     suspend fun minimizeComment(id: String, classifier: String) {
-        require(
-            classifier in setOf("ABUSE", "DUPLICATE", "OFF_TOPIC", "OUTDATED", "RESOLVED", "SPAM"),
-        )
+        require(classifier in WorkCommentClassifiers)
         val data =
             session.execute(
                 """
@@ -685,63 +646,7 @@ internal class WorkDetailGraphQl(
             )
         return review(data.graphObject("addPullRequestReview").graphObject("pullRequestReview"))
     }
-
-    suspend fun createLineComment(
-        id: String,
-        body: String,
-        path: String,
-        line: Int,
-        side: String,
-    ): PullRequestReviewCommentDto {
-        val data =
-            session.execute(
-                """
-                mutation WorkReviewThread(${'$'}id: ID!, ${'$'}body: String!, ${'$'}path: String!, ${'$'}line: Int!, ${'$'}side: DiffSide!) {
-                    addPullRequestReviewThread(input: {pullRequestId: ${'$'}id, body: ${'$'}body, path: ${'$'}path, line: ${'$'}line, side: ${'$'}side}) {
-                        thread { comments(last: 1) { nodes {
-                            id databaseId body bodyHTML(unfurlReferences: true) path line url
-                            commit { oid } author { login avatarUrl __typename }
-                        } } }
-                    }
-                }
-                """
-                    .trimIndent(),
-                buildJsonObject {
-                    put("id", id)
-                    put("body", body)
-                    put("path", path)
-                    put("line", line)
-                    put("side", side)
-                },
-                write = true,
-            )
-        val node =
-            data
-                .graphObject("addPullRequestReviewThread")
-                .graphObject("thread")
-                .graphObject("comments")
-                .graphNodes()
-                .singleOrNull() ?: throw GithubPageException()
-        return pullRequestReviewComment(node, side)
-    }
 }
-
-internal fun pullRequestReviewComment(
-    node: JsonObject,
-    side: String,
-): PullRequestReviewCommentDto =
-    PullRequestReviewCommentDto(
-        id = node.databaseId(),
-        nodeId = node.graphRequiredText("id"),
-        body = node.graphText("body"),
-        bodyHtml = node.graphText("bodyHTML"),
-        path = node.graphRequiredText("path"),
-        line = node.requiredInt("line"),
-        side = side,
-        htmlUrl = node.graphText("url"),
-        commitId = node.graphObject("commit").graphRequiredText("oid"),
-        user = node.actor(),
-    )
 
 private fun JsonObject.databaseId(): Long =
     (get("databaseId") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
@@ -819,7 +724,7 @@ private fun commitEntry(node: JsonObject): RepositoryActivityEntry {
     val author = node["author"] as? JsonObject
     return RepositoryActivityEntry(
         id = oid,
-        title = node.graphRequiredText("message").lineSequence().first(),
+        title = node.graphRequiredText("message").substringBefore('\n').removeSuffix("\r"),
         subtitle = oid.take(7),
         url = node.graphRequiredText("url"),
         login =
@@ -924,6 +829,10 @@ private const val CommentFields =
 private const val ReviewFields =
     "id databaseId state body bodyHTML(unfurlReferences: true) " +
         "submittedAt commit { url } author { login avatarUrl __typename }"
+private val WorkDetailWritePermissions = setOf("WRITE", "MAINTAIN", "ADMIN")
+private val WorkCommentClassifiers =
+    setOf("ABUSE", "DUPLICATE", "OFF_TOPIC", "OUTDATED", "RESOLVED", "SPAM")
+
 private const val PageInfo = "pageInfo { hasNextPage endCursor }"
 private const val CommitFields =
     "oid message url committedDate author { name avatarUrl user { login } }"
@@ -1020,7 +929,6 @@ private val DetailQuery =
                     $WorkFields pullRequestState: state isDraft merged mergedAt
                     headRefOid headRefName baseRefOid baseRefName
                     commits { totalCount }
-                    reviews(states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { totalCount }
                     changedFiles additions deletions mergeable reviewDecision mergeStateStatus
                     reviewRequests(first: 25) {
                         totalCount
@@ -1036,29 +944,6 @@ private val DetailQuery =
                     viewerLatestReviewRequest { id }
                     requiredStatusChecks(first: 25) { totalCount nodes { context state description } }
                 }
-            }
-        }
-    }
-"""
-        .trimIndent()
-private val CommentsQuery =
-    """
-    query WorkComments(${'$'}owner: String!, ${'$'}name: String!, ${'$'}number: Int!, ${'$'}after: String) {
-        repository(owner: ${'$'}owner, name: ${'$'}name) {
-            issueOrPullRequest(number: ${'$'}number) {
-                ... on Issue { comments(first: 30, after: ${'$'}after) { $PageInfo nodes { $CommentFields } } }
-                ... on PullRequest { comments(first: 30, after: ${'$'}after) { $PageInfo nodes { $CommentFields } } }
-            }
-        }
-    }
-"""
-        .trimIndent()
-private val ReviewsQuery =
-    """
-    query WorkReviews(${'$'}owner: String!, ${'$'}name: String!, ${'$'}number: Int!, ${'$'}after: String) {
-        repository(owner: ${'$'}owner, name: ${'$'}name) {
-            pullRequest(number: ${'$'}number) {
-                reviews(first: 30, after: ${'$'}after) { $PageInfo nodes { $ReviewFields } }
             }
         }
     }

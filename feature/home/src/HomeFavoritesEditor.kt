@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -16,21 +17,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListBackground
 import io.github.yumeyucca.lucide.Check
 import io.github.yumeyucca.lucide.Lucide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import moe.yumeyuka.yumehub.data.api.dto.RepositoryDto
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.EmptyScene
-import moe.yumeyuka.yumehub.ui.component.UserAvatar
-import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.LazyGroupedRow
+import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.SectionHeader
+import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.placeholders.TitleRowPlaceholder
 
 @Composable
@@ -56,8 +57,9 @@ internal fun HomeFavoritesEditor(
             val next = page.nextCursor
             check(next == null || pane.cursors.add(next))
             pane.items =
-                (pane.items + page.items.filter { !it.nodeId.isNullOrBlank() })
-                    .distinctBy { it.nodeId }
+                (pane.items + page.items.filter { !it.nodeId.isNullOrBlank() }).distinctBy {
+                    it.nodeId
+                }
             pane.next = next
         } catch (error: CancellationException) {
             throw error
@@ -112,18 +114,21 @@ internal fun HomeFavoritesEditor(
                     )
                 }
             } else {
-                item {
+                item(key = "candidates-header", contentType = "header") {
                     val title =
                         if (query.isEmpty()) strings.MyRepositories.Title
                         else strings.Home.RepositoryResults
                     SectionHeader(title, modifier = Modifier.padding(bottom = 8.dp))
                 }
-                itemsIndexed(candidates, key = { _, repo -> "candidate:${repo.nodeId}" }) {
-                    index, repo ->
+                itemsIndexed(
+                    candidates,
+                    key = { _, repo -> "candidate:${repo.nodeId}" },
+                    contentType = { _, _ -> "candidate" },
+                ) { index, repo ->
                     FavoriteRepositoryRow(
                         repository = repo,
-                        first = index == 0,
-                        last = index == candidates.lastIndex,
+                        index = index,
+                        count = candidates.size,
                         checked = draft?.selectedIds?.contains(repo.nodeId) == true,
                         enabled = enabled && draft != null,
                         onToggle = favorites::toggleFavorite,
@@ -132,13 +137,24 @@ internal fun HomeFavoritesEditor(
             }
             when {
                 pane.error != null ->
-                    item {
-                        GlasmioListRow(
-                            title = strings.Home.RepositoryLoadFailed,
-                            detail = strings.Common.Retry,
-                            enabled = enabled,
-                            onClick = pane::loadMore,
-                        )
+                    if (pane.items.isEmpty()) {
+                        item {
+                            ReadFailureState(
+                                offline = false,
+                                message = strings.Home.RepositoryLoadFailed,
+                                retry = pane::loadMore,
+                                modifier = Modifier.fillParentMaxHeight(0.65f),
+                            )
+                        }
+                    } else {
+                        item {
+                            GlasmioListRow(
+                                title = strings.Home.RepositoryLoadFailed,
+                                detail = strings.Common.Retry,
+                                enabled = enabled,
+                                onClick = pane::loadMore,
+                            )
+                        }
                     }
                 pane.loading || pane.next != null ->
                     item {
@@ -153,7 +169,9 @@ internal fun HomeFavoritesEditor(
                     item {
                         EmptyState(
                             scene = if (query.isBlank()) EmptyScene.Inbox else EmptyScene.Search,
-                            title = if (query.isBlank()) strings.MyRepositories.Empty else strings.MyRepositories.EmptyFiltered,
+                            title =
+                                if (query.isBlank()) strings.MyRepositories.Empty
+                                else strings.MyRepositories.EmptyFiltered,
                         )
                     }
             }
@@ -163,7 +181,7 @@ internal fun HomeFavoritesEditor(
 
 internal class FavoriteCandidates {
     val scroll = androidx.compose.foundation.lazy.LazyListState()
-    var request by mutableStateOf(0)
+    var request by mutableIntStateOf(0)
         private set
 
     var items by mutableStateOf(emptyList<RepositoryDto>())
@@ -189,29 +207,18 @@ internal class FavoriteCandidates {
 @Composable
 private fun FavoriteRepositoryRow(
     repository: RepositoryDto,
-    first: Boolean,
-    last: Boolean,
+    index: Int,
+    count: Int,
     checked: Boolean,
     enabled: Boolean,
     onToggle: (RepositoryDto) -> Unit,
 ) {
-    GlasmioGroupedList(
-        framed = false,
-        modifier =
-            Modifier.glasmioGroupedListBackground(
-                ContinuousRoundedRectangle(
-                    topStart = if (first) 26.dp else 0.dp,
-                    topEnd = if (first) 26.dp else 0.dp,
-                    bottomStart = if (last) 26.dp else 0.dp,
-                    bottomEnd = if (last) 26.dp else 0.dp,
-                ),
-            ),
-    ) {
+    LazyGroupedRow(index = index, count = count) {
         GlasmioListRow(
             title = repository.fullName.orEmpty(),
             leading = { FavoriteOwnerAvatar(repository) },
             modifier = Modifier.semantics { selected = checked },
-            showTopSeparator = !first,
+            showTopSeparator = index > 0,
             showDisclosure = false,
             trailing = {
                 if (checked) AppIcon(Lucide.Check, contentDescription = null, size = 20.dp)

@@ -32,10 +32,14 @@ import moe.yumeyuka.yumehub.feature.home.HomePage
 import moe.yumeyuka.yumehub.feature.issuesearch.IssueSearchPage
 import moe.yumeyuka.yumehub.feature.issuesearch.IssueSearchRoute
 import moe.yumeyuka.yumehub.feature.notifications.NotificationsPage
+import moe.yumeyuka.yumehub.feature.profile.EditProfilePage
+import moe.yumeyuka.yumehub.feature.profile.EditProfileRoute
 import moe.yumeyuka.yumehub.feature.profile.FollowingPage
 import moe.yumeyuka.yumehub.feature.profile.FollowingRoute
 import moe.yumeyuka.yumehub.feature.profile.ProfilePage
 import moe.yumeyuka.yumehub.feature.profile.ProfileRoute
+import moe.yumeyuka.yumehub.feature.profile.SocialLinksPage
+import moe.yumeyuka.yumehub.feature.profile.SocialLinksRoute
 import moe.yumeyuka.yumehub.feature.profile.UserProfilePage
 import moe.yumeyuka.yumehub.feature.profile.UserProfileRoute
 import moe.yumeyuka.yumehub.feature.profilecollections.ProfileCollectionsPage
@@ -65,6 +69,7 @@ import moe.yumeyuka.yumehub.feature.workspaces.CommitHistoryPage
 import moe.yumeyuka.yumehub.feature.workspaces.CommitHistoryRoute
 import moe.yumeyuka.yumehub.feature.workspaces.WorkspacesPage
 import moe.yumeyuka.yumehub.feature.workspaces.WorkspacesRoute
+import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.navigation.AppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
@@ -90,7 +95,7 @@ internal class NavigationShellArgs(
     val onSwitchAccount: (String) -> Unit,
     val keepBottomBarExpanded: Boolean,
     val pageBackdrops: Map<MainTab, LayerBackdrop>,
-    val bottomBarBackdrop: Backdrop,
+    val glassBase: Backdrop,
     val onSignOut: () -> Unit,
 )
 
@@ -275,6 +280,8 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                     },
                 )
             is DiscoveryRoute -> DiscoveryPage(route, args.currentLogin, openRepository)
+            EditProfileRoute -> EditProfilePage { openRoute(SocialLinksRoute) }
+            SocialLinksRoute -> SocialLinksPage()
             ProfileRoute ->
                 ProfilePage(
                     accounts = args.accounts.collectAsStateWithLifecycle().value,
@@ -284,6 +291,7 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                     onSwitchAccount = { login ->
                         if (canNavigate() && canNavigateBack()) latestArgs.onSwitchAccount(login)
                     },
+                    onEditProfile = { openRoute(EditProfileRoute) },
                     onOpenSettings = { openRoute(SettingsRoute) },
                     onOpenFollowing = { openRoute(FollowingRoute(args.currentLogin)) },
                     onOpenRepositories = openProfileRepositories,
@@ -319,7 +327,18 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                         )
                     },
                 )
-            is EditorRoute -> EditorPage(route.session)
+            is EditorRoute ->
+                EditorPage(
+                    route.session,
+                    onCommit = { file, oid ->
+                        openRoute(CommitDetailRoute(file.owner, file.name, oid))
+                    },
+                    onPrevious = { file, oid ->
+                        openRoute(
+                            WorkspacesRoute(file.owner, file.name, oid, file.path, file = true),
+                        )
+                    },
+                )
             is FollowingRoute ->
                 FollowingPage(
                     route.login,
@@ -493,8 +512,10 @@ private fun PageTabSwitcher(
     onSelectTab: (MainTab) -> Unit,
 ) {
     if (topTabs) {
+        val strings = LocalAppStrings.current
+        val items = remember(strings) { mainNavigationTabs.map { it to it.title(strings) } }
         GlasmioSegmentedControl(
-            items = mainNavigationTabs.map { it to it.title },
+            items = items,
             selected = currentTab,
             onSelected = onSelectTab,
         )

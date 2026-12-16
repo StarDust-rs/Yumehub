@@ -2,6 +2,8 @@ package moe.yumeyuka.yumehub.feature.profile
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.ReadFailureState
@@ -16,7 +19,6 @@ import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
-import moe.yumeyuka.yumehub.ui.navigation.readingItem
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -62,10 +64,11 @@ fun UserProfilePage(
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
+    val readmeDocument = rememberProfileReadmeDocument(state.profile)
     AppPage(
         title = targetLogin.ifBlank { strings.Profile.ProfileLink },
         showTitle = false,
-        itemSpacing = 12.dp,
+        itemSpacing = 0.dp,
         actions = {
             UserProfileActions(
                 visible = !viewModel.isSelf && !state.unavailable && targetLogin.isNotBlank(),
@@ -74,7 +77,7 @@ fun UserProfilePage(
                 onToggleFollowing = viewModel::toggleFollowing,
                 onReport = {
                     openExternal(
-                        Uri.parse("https://github.com/contact/report-abuse")
+                        Uri.parse("$GithubWebOrigin/contact/report-abuse")
                             .buildUpon()
                             .appendQueryParameter("report", targetLogin)
                             .toString(),
@@ -96,30 +99,42 @@ fun UserProfilePage(
         }
         if (current != null || state.failure == null && !state.unavailable) {
             item(key = "profile-header") {
-                ProfileHeader(
-                    current,
-                    strings.Profile,
-                    {},
-                    { current?.login?.let(onOpenFollowing) },
-                    showEditStatus = false,
-                    fallbackAvatarUrl = avatarUrl,
-                    fallbackName = name ?: login.takeIf { it.isNotBlank() },
-                    fallbackOrganization = organization,
-                )
+                Box(Modifier.padding(bottom = 12.dp)) {
+                    ProfileHeader(
+                        current,
+                        strings.Profile,
+                        {},
+                        { current?.login?.let(onOpenFollowing) },
+                        showEditStatus = false,
+                        fallbackAvatarUrl = avatarUrl,
+                        fallbackName = name ?: login.takeIf { it.isNotBlank() },
+                        fallbackOrganization = organization,
+                    )
+                }
             }
-            item(key = "profile-details") { ProfileDetailsSection(current, strings.Profile) }
+            item(key = "profile-details") {
+                Box(Modifier.padding(bottom = 12.dp)) {
+                    ProfileDetailsSection(current, strings.Profile)
+                }
+            }
             item(key = "profile-collections") {
-                ProfileCollectionsCard(
-                    current,
-                    strings.Profile,
-                    onOpenRepositories,
-                    onOpenStarred,
-                    onOpenOrganizations,
-                )
+                Box(Modifier.padding(bottom = 12.dp)) {
+                    ProfileCollectionsCard(
+                        current,
+                        strings.Profile,
+                        onOpenRepositories,
+                        onOpenStarred,
+                        onOpenOrganizations,
+                    )
+                }
             }
-            readingItem(key = "profile-readme") {
-                ProfileReadmeContent(current, state.readmeRetrying, viewModel::retryReadme)
-            }
+            profileContributionItem(current)
+            profileReadmeItems(
+                current,
+                readmeDocument,
+                state.readmeRetrying,
+                viewModel::retryReadme,
+            )
         }
     }
 }

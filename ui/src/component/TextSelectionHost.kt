@@ -1,9 +1,12 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,7 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
+import moe.yumeyuka.yumehub.locale.EditorMenuStrings
+import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.text.GlasmioTextSelectionHost
 import moe.yumeyuka.yumehub.ui.component.text.GlasmioTextSelectionLabels
 import moe.yumeyuka.yumehub.ui.component.text.LocalGlasmioTextEditingHost
@@ -43,19 +49,34 @@ private val LocalSelectionActions = staticCompositionLocalOf<SelectionActions?> 
 @Composable
 fun TextSelectionHost(content: @Composable () -> Unit) {
     val registry = remember { SelectionActions() }
-    CompositionLocalProvider(LocalSelectionActions provides registry) {
+    val strings = LocalAppStrings.current.EditorMenu
+    val accent = GlasmioTheme.colors.accent
+    val selectionColors =
+        remember(accent) {
+            TextSelectionColors(
+                handleColor = accent,
+                backgroundColor = accent.copy(alpha = 0.28f),
+            )
+        }
+    val selectionLabels =
+        remember(strings) {
+            GlasmioTextSelectionLabels(
+                cut = strings.Cut,
+                copy = strings.Copy,
+                paste = strings.Paste,
+                selectAll = strings.SelectAll,
+                autofill = strings.Autofill,
+                more = strings.More,
+                expanded = strings.Expanded,
+                collapsed = strings.Collapsed,
+            )
+        }
+    CompositionLocalProvider(
+        LocalSelectionActions provides registry,
+        LocalTextSelectionColors provides selectionColors,
+    ) {
         GlasmioTextSelectionHost(
-            labels =
-                GlasmioTextSelectionLabels(
-                    cut = "剪切",
-                    copy = "复制",
-                    paste = "粘贴",
-                    selectAll = "全选",
-                    autofill = "自动填充",
-                    more = "更多",
-                    expanded = "已展开",
-                    collapsed = "已收起",
-                ),
+            labels = selectionLabels,
             additionalItems = registry.items,
             content = content,
         )
@@ -75,12 +96,13 @@ fun rememberMarkdownSelectionModifier(
     val ownsActions = registry.owner === owner
     val latestEnabled by rememberUpdatedState(enabled)
     val latestOnSourceChange by rememberUpdatedState(onSourceChange)
-    val hasSelection = !state.value.selection.collapsed
+    val hasSelection by remember(state) { derivedStateOf { !state.value.selection.collapsed } }
+    val strings = LocalAppStrings.current.EditorMenu
     val items =
-        remember(state, enabled, hasSelection) {
-            fun action(title: String, symbol: String, operation: MarkdownEditAction) =
+        remember(state, enabled, hasSelection, strings) {
+            fun action(symbol: String, operation: MarkdownEditAction) =
                 GlasmioCascadingMenuItem(
-                    title = title,
+                    title = operation.label(strings),
                     systemName = symbol,
                     enabled = enabled && (hasSelection || operation in BlockActions),
                     onClick = {
@@ -92,26 +114,25 @@ fun rememberMarkdownSelectionModifier(
                 )
             listOf(
                 GlasmioCascadingMenuItem(
-                    title = "格式",
+                    title = strings.Format,
                     systemName = "textformat",
                     enabled = enabled,
                     children =
                         listOf(
-                            action("加粗", "bold", MarkdownEditAction.Bold),
-                            action("斜体", "italic", MarkdownEditAction.Italic),
-                            action("删除线", "strikethrough", MarkdownEditAction.Strike),
+                            action("bold", MarkdownEditAction.Bold),
+                            action("italic", MarkdownEditAction.Italic),
+                            action("strikethrough", MarkdownEditAction.Strike),
                             action(
-                                "行内代码",
                                 "chevron.left.forwardslash.chevron.right",
                                 MarkdownEditAction.InlineCode,
                             ),
-                            action("链接", "link", MarkdownEditAction.Link),
-                            action("引用", "text.quote", MarkdownEditAction.Quote),
-                            action("标题", "number", MarkdownEditAction.Heading),
-                            action("无序列表", "list.bullet", MarkdownEditAction.BulletedList),
-                            action("有序列表", "list.number", MarkdownEditAction.NumberedList),
-                            action("任务列表", "checklist", MarkdownEditAction.TaskList),
-                            action("代码块", "curlybraces", MarkdownEditAction.CodeBlock),
+                            action("link", MarkdownEditAction.Link),
+                            action("text.quote", MarkdownEditAction.Quote),
+                            action("number", MarkdownEditAction.Heading),
+                            action("list.bullet", MarkdownEditAction.BulletedList),
+                            action("list.number", MarkdownEditAction.NumberedList),
+                            action("checklist", MarkdownEditAction.TaskList),
+                            action("curlybraces", MarkdownEditAction.CodeBlock),
                         ),
                 ),
             )
@@ -128,6 +149,21 @@ fun rememberMarkdownSelectionModifier(
         else if (!enabled || editingHost?.menuOwnsFocus != true) registry.clear(owner)
     }
 }
+
+internal fun MarkdownEditAction.label(strings: EditorMenuStrings): String =
+    when (this) {
+        MarkdownEditAction.Bold -> strings.Bold
+        MarkdownEditAction.Italic -> strings.Italic
+        MarkdownEditAction.Strike -> strings.Strike
+        MarkdownEditAction.InlineCode -> strings.InlineCode
+        MarkdownEditAction.Link -> strings.Link
+        MarkdownEditAction.Quote -> strings.Quote
+        MarkdownEditAction.Heading -> strings.Heading
+        MarkdownEditAction.BulletedList -> strings.BulletedList
+        MarkdownEditAction.NumberedList -> strings.NumberedList
+        MarkdownEditAction.TaskList -> strings.TaskList
+        MarkdownEditAction.CodeBlock -> strings.CodeBlock
+    }
 
 private val BlockActions =
     setOf(

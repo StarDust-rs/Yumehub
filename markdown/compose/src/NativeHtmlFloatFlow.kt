@@ -3,13 +3,14 @@ package moe.yumeyuka.markdown.compose
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlNode
 import moe.yumeyuka.markdown.core.HtmlText
@@ -38,7 +39,7 @@ internal fun nativeHtmlFloatImages(
             if (node !is HtmlElement) return
             if (node.isHidden(dark)) return
             val side = node.cssProperty("float") ?: node.attr("align")
-            if (node.tag == "img" && side in setOf("left", "right")) {
+            if (node.tag == "img" && (side == "left" || side == "right")) {
                 add(NativeHtmlFloatImage(node, side == "right", link))
             } else {
                 node.children.forEach { visit(it, node.attr("href") ?: link) }
@@ -56,10 +57,10 @@ internal fun NativeHtmlFloatFlow(
     modifier: Modifier,
     trimEdges: Boolean,
 ) {
-    val floats = groups.map { nativeHtmlFloatImages(it, context.style.palette.isDark) }
-    val excluded = floats.flatten().map { it.element.key }.toSet()
+    val isDark = context.style.palette.isDark
+    val floats = remember(groups, isDark) { groups.map { nativeHtmlFloatImages(it, isDark) } }
+    val excluded = remember(floats) { floats.flatten().mapTo(HashSet()) { it.element.key } }
     val textContext = context.copy(excludedImageKeys = context.excludedImageKeys + excluded)
-    val naturalSizes = remember(groups) { mutableStateMapOf<String, IntSize>() }
     val margins = groups.map { group ->
         (group.singleOrNull() as? HtmlElement)
             ?.takeIf { it.isNativeBlock() }
@@ -71,10 +72,10 @@ internal fun NativeHtmlFloatFlow(
             is HtmlElement ->
                 node.key !in excluded &&
                     !node.isHidden(context.style.palette.isDark) &&
-                    (node.tag in setOf("img", "br", "table", "ul", "ol", "pre") ||
-                        hasText(node.children))
+                    (node.tag in FloatFlowLeafTags || hasText(node.children))
         }
     }
+    val floatDensity = LocalDensity.current.density
     SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
         val width = constraints.maxWidth
         val placements = mutableListOf<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>()
@@ -90,6 +91,67 @@ internal fun NativeHtmlFloatFlow(
             val clear = (group.singleOrNull() as? HtmlElement)?.cssProperty("clear")
             if (clear == "both" || clear == if (floatRight) "right" else "left") {
                 y = maxOf(y, floatBottom)
+            }
+            // 先放置当前块的浮图，再让同一段落及后续文本在浮图高度内绕排。
+            floats[index].forEach { image ->
+                // 新浮图不能覆盖仍未结束的上一张浮图。
+                val imageTop = maxOf(y, floatBottom)
+                val requested = image.element.cssDimension("width")
+                val rawWidth = image.element.cssProperty("width") ?: image.element.attr("width")
+                val percentage = rawWidth?.takeIf { it.endsWith('%') }?.dropLast(1)?.toFloatOrNull()
+                val prefetched =
+                    context.slots.peekImageIntrinsicSize?.let { lookup ->
+                        val media =
+                            selectNativeHtmlImageSource(
+                                image.element,
+                                null,
+                                context.style.palette.isDark,
+                                floatDensity,
+                                context.viewportWidthCssPx,
+                            )
+                        val url = media?.url ?: image.element.attr("src")
+                        val size = url?.let(lookup) ?: media?.fallbackUrl?.let(lookup)
+                        if (size != null && size.width > 0 && size.height > 0) {
+                            val imageDensity = media?.density ?: 1.0
+                            IntSize(
+                                (size.width / imageDensity).roundToInt().coerceAtLeast(1),
+                                (size.height / imageDensity).roundToInt().coerceAtLeast(1),
+                            )
+                        } else null
+                    }
+                val naturalSizeState =
+                    context.layoutCache.imageSizeState("float:${image.element.key}", prefetched)
+                val imageWidth =
+                    (requested?.dp?.roundToPx()
+                            ?: percentage?.let { (width * it / 100f).toInt() }
+                            ?: (naturalSizeState.value ?: prefetched)?.width?.dp?.roundToPx()
+                            ?: width)
+                        .coerceIn(1, width.coerceAtLeast(1))
+                val placeable =
+                    subcompose("float:${image.element.key}") {
+                            val linkModifier =
+                                image.link?.let { url ->
+                                    Modifier.clickable {
+                                        if (url.startsWith('#')) context.onOpenAnchor(url)
+                                        else context.actions.onOpenLink(url)
+                                    }
+                                } ?: Modifier
+                            NativeHtmlImage(
+                                image.element,
+                                context,
+                                nativeHtmlNodeModifier(image.element, context, linkModifier),
+                                onIntrinsicSize = { imageWidth, imageHeight ->
+                                    naturalSizeState.value = IntSize(imageWidth, imageHeight)
+                                },
+                            )
+                        }
+                        .single()
+                        .measure(Constraints.fixedWidth(imageWidth))
+                placements +=
+                    Triple(placeable, if (image.right) width - imageWidth else 0, imageTop)
+                floatBottom = imageTop + placeable.height
+                floatWidth = imageWidth
+                floatRight = image.right
             }
             if (hasText(group)) {
                 val narrowed = y < floatBottom
@@ -121,47 +183,6 @@ internal fun NativeHtmlFloatFlow(
                     )
                 y += body.height
             }
-            floats[index].forEach { image ->
-                // 新浮图不能覆盖仍未结束的上一张浮图。
-                val imageTop = maxOf(y, floatBottom)
-                val requested = image.element.cssDimension("width")
-                val rawWidth = image.element.cssProperty("width") ?: image.element.attr("width")
-                val percentage = rawWidth?.takeIf { it.endsWith('%') }?.dropLast(1)?.toFloatOrNull()
-                val imageWidth =
-                    (requested?.dp?.roundToPx()
-                            ?: percentage?.let { (width * it / 100f).toInt() }
-                            ?: naturalSizes[image.element.key]?.width?.dp?.roundToPx()
-                            ?: width)
-                        .coerceIn(1, width.coerceAtLeast(1))
-                val placeable =
-                    subcompose("float:${image.element.key}") {
-                            val linkModifier =
-                                image.link?.let { url ->
-                                    Modifier.clickable {
-                                        if (url.startsWith('#')) context.onOpenAnchor(url)
-                                        else context.actions.onOpenLink(url)
-                                    }
-                                } ?: Modifier
-                            NativeHtmlImage(
-                                image.element,
-                                context,
-                                nativeHtmlNodeModifier(image.element, context, linkModifier),
-                                onIntrinsicSize = { imageWidth, imageHeight ->
-                                    val size = IntSize(imageWidth, imageHeight)
-                                    if (naturalSizes[image.element.key] != size) {
-                                        naturalSizes[image.element.key] = size
-                                    }
-                                },
-                            )
-                        }
-                        .single()
-                        .measure(Constraints.fixedWidth(imageWidth))
-                placements +=
-                    Triple(placeable, if (image.right) width - imageWidth else 0, imageTop)
-                floatBottom = imageTop + placeable.height
-                floatWidth = imageWidth
-                floatRight = image.right
-            }
             previousBottom = bottom.roundToPx()
         }
         if (!trimEdges) y += previousBottom
@@ -170,3 +191,23 @@ internal fun NativeHtmlFloatFlow(
         }
     }
 }
+
+private val FloatFlowLeafTags =
+    setOf(
+        "img",
+        "svg",
+        "br",
+        "hr",
+        "table",
+        "ul",
+        "ol",
+        "pre",
+        "video",
+        "audio",
+        "input",
+        "details",
+        "blockquote",
+        "dl",
+        "figure",
+        "picture",
+    )

@@ -1,8 +1,10 @@
 package moe.yumeyuka.yumehub.ui.component
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 
@@ -19,10 +21,10 @@ data class MarkdownContent(
     val ref: String? = null,
     val scrollToAnchor: String? = null,
     val transparentBackground: Boolean = false,
-    val selectionHosted: Boolean = false,
     val compactBodyTypography: Boolean = false,
 )
 
+@Immutable
 data class MarkdownActions(
     val onOpenLink: (String) -> Unit,
     val onTaskChanged: ((position: Int, checked: Boolean) -> Unit)? = null,
@@ -30,20 +32,31 @@ data class MarkdownActions(
     val onReady: (() -> Unit)? = null,
 )
 
-interface MarkdownRenderer {
-    /** 只有支持父列表选择作用域的实现才接入固定 Host，旧实现保持原列表树。 */
-    val supportsHostedSelection: Boolean
-        get() = false
+/** 已解析文档的块级虚拟化句柄，供宿主 LazyColumn 将顶层块拆分为独立条目。 */
+@Stable
+interface MarkdownBlockDocument {
+    val ready: Boolean
+    val loading: Boolean
+    val blockCount: Int
+    val documentKey: Any?
 
-    /** 每个列表 frame 各自调用；选区状态由实现记在本次组合中，不放入 renderer 单例。 */
-    @Composable
-    fun SelectionHost(
-        active: Boolean,
-        modifier: Modifier = Modifier,
-        content: @Composable (Modifier) -> Unit,
-    ) {
-        content(modifier)
-    }
+    fun blockKey(index: Int): Any
+
+    fun blockContentType(index: Int): Any = "markdown-block"
+
+    fun anchorBlockIndex(anchor: String): Int?
+
+    fun expandAncestorsForAnchor(anchor: String)
+
+    @Composable fun ReadingTools(listState: LazyListState, startIndex: Int, anchor: String?) {}
+
+    @Composable fun Block(index: Int, modifier: Modifier)
+
+    @Composable fun Fallback(modifier: Modifier)
+}
+
+interface MarkdownRenderer {
+    @Composable fun OfflineLibrary(onDismiss: () -> Unit) {}
 
     @Composable
     fun Render(
@@ -52,9 +65,7 @@ interface MarkdownRenderer {
         actions: MarkdownActions,
     )
 
-    /**
-     * 编辑器预览：铺满给定区域、在 WebView 内部滚动。[visible] 为 false 时仍保持放置和绘制， 由调用方用 z 序遮住，渲染器只暂停媒体，不暂停 WebView。
-     */
+    /** 编辑器预览：铺满给定区域、在自身视口内滚动。[visible] 为 false 时仍保持放置和绘制， 由调用方用 z 序遮住，渲染器只暂停媒体，不暂停正文。 */
     @Composable
     fun Preview(
         content: MarkdownContent,
@@ -63,9 +74,17 @@ interface MarkdownRenderer {
         modifier: Modifier,
         actions: MarkdownActions,
     )
+
+    /** 长文档块级虚拟化：将顶层块拆给外层 LazyColumn，彻底消除单条目高度与横滑限制。 */
+    @Composable
+    fun rememberBlockDocument(
+        content: MarkdownContent,
+        actions: MarkdownActions,
+        onJumpToAnchor: ((String) -> Unit)? = null,
+    ): MarkdownBlockDocument
 }
 
 val LocalMarkdownRenderer = staticCompositionLocalOf<MarkdownRenderer?> { null }
 
-/** 是否已处于页面固定选择 Host；与当前 item 是否允许选择无关。 */
+/** 为 true 时表示外层列表已挂载统一 SelectionContainer，正文块不再嵌套独立选择容器以支持跨块连续划选。 */
 val LocalMarkdownSelectionHosted = staticCompositionLocalOf { false }

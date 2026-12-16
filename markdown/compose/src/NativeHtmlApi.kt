@@ -1,13 +1,16 @@
 package moe.yumeyuka.markdown.compose
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 
 /** 原生内容只发送业务意图，账号、网络和导航仍由宿主拥有。 */
+@Immutable
 data class NativeHtmlActions(
     val onOpenLink: (String) -> Unit = {},
     val onTaskChanged: ((position: Int, checked: Boolean) -> Unit)? = null,
@@ -82,6 +85,7 @@ data class NativeHtmlMediaRequest(
     val controls: Boolean = true,
     val loop: Boolean = false,
     val muted: Boolean = false,
+    val autoplay: Boolean = false,
     val onError: ((message: String) -> Unit)? = null,
     val nodeKey: String = "",
 )
@@ -95,7 +99,6 @@ data class NativeHtmlIconRequest(
 )
 
 enum class NativeHtmlActionKind {
-    COPY_CODE,
     APPLY_SUGGESTION,
 }
 
@@ -107,9 +110,11 @@ data class NativeHtmlActionRequest(
 )
 
 /** 所有宿主视觉依赖均通过槽位注入，库不依赖具体应用的主题或图片客户端。 */
+@Immutable
 class NativeHtmlSlots(
     val image: (@Composable (NativeHtmlImageRequest, Modifier) -> Unit)? = null,
     val media: (@Composable (NativeHtmlMediaRequest, Modifier) -> Unit)? = null,
     val icon: (@Composable (NativeHtmlIconRequest, Modifier) -> Unit)? = null,
     val actionButton: (@Composable (NativeHtmlActionRequest, Modifier) -> Unit)? = null,
+    val peekImageIntrinsicSize: ((url: String) -> IntSize?)? = null,
 )

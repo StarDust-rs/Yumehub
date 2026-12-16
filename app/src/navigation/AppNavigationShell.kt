@@ -24,11 +24,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
-import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
@@ -44,18 +45,23 @@ import kotlinx.coroutines.flow.StateFlow
 import moe.yumeyuka.yumehub.data.storage.mmkv.AccountAvatar
 import moe.yumeyuka.yumehub.feature.profile.ProfileRoute
 import moe.yumeyuka.yumehub.feature.profile.SettingsViewModel
+import moe.yumeyuka.yumehub.locale.AppStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AccountAvatars
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 
-internal enum class MainTab(
-    val title: String,
-    val icon: ImageVector,
-) {
-    Home("首页", Lucide.House),
-    Notifications("通知", Lucide.Inbox),
-    Explore("探索", Lucide.Telescope),
+internal enum class MainTab(val icon: ImageVector) {
+    Home(Lucide.House),
+    Notifications(Lucide.Inbox),
+    Explore(Lucide.Telescope);
+
+    fun title(strings: AppStrings): String =
+        when (this) {
+            Home -> strings.Home.Title
+            Notifications -> strings.Notifications.Title
+            Explore -> strings.Explore.Title
+        }
 }
 
 internal val mainNavigationTabs = MainTab.entries
@@ -96,8 +102,8 @@ internal fun AppNavigationShell(
         navigationComponent.updatePredictiveBackPercent(predictiveBackPercent)
     }
 
-    // MeiloX wiring: page content is recorded into its own layer and shared with the host's
-    // background backdrop; the bar is a sibling so it never samples itself.
+    // MeiloX wiring: page content is recorded into its own layer; the bar samples only the
+    // visible tab's layer over a static material, so hidden tabs never bleed into it.
     val home = rememberLayerBackdrop()
     val notifications = rememberLayerBackdrop()
     val explore = rememberLayerBackdrop()
@@ -109,15 +115,13 @@ internal fun AppNavigationShell(
                 MainTab.Explore to explore,
             )
         }
-    var bottomBarBackdrop = LocalGlassBackdrop.current
-    for (source in pageBackdrops.values) {
-        bottomBarBackdrop = rememberSharedGlassBackdrop(bottomBarBackdrop, source)
-    }
+    val glassBase = rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground)
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState()
     val navigationLayout = glasmioNavigationLayout()
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val pageReports = remember(navigationComponent) { PageInteractionLocks(navigationComponent.state) }
+    val pageReports =
+        remember(navigationComponent) { PageInteractionLocks(navigationComponent.state) }
     val latestOnSignOut by rememberUpdatedState(onSignOut)
     val signOut: () -> Unit = remember { { latestOnSignOut() } }
     // 只在真正会变的入参变化时换对象；路由内容经 CompositionLocal 读取，谁读到变化谁重组。
@@ -133,7 +137,7 @@ internal fun AppNavigationShell(
             onSwitchAccount,
             keepBottomBarExpanded,
             pageBackdrops,
-            bottomBarBackdrop,
+            glassBase,
         ) {
             NavigationShellArgs(
                 component = navigationComponent,
@@ -146,7 +150,7 @@ internal fun AppNavigationShell(
                 onSwitchAccount = onSwitchAccount,
                 keepBottomBarExpanded = keepBottomBarExpanded,
                 pageBackdrops = pageBackdrops,
-                bottomBarBackdrop = bottomBarBackdrop,
+                glassBase = glassBase,
                 onSignOut = signOut,
             )
         }
@@ -161,7 +165,8 @@ internal fun AppNavigationShell(
         sidebar = {},
     ) {
         CompositionLocalProvider(
-            LocalBlurBackdrop provides bottomBarBackdrop,
+            LocalGlassBackdrop provides glassBase,
+            LocalBlurBackdrop provides glassBase,
             LocalNavigationShellArgs provides shellArgs,
         ) {
             AppNavContainer(
@@ -185,24 +190,27 @@ internal fun MainBottomBar(
     bottomInset: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val mainTabItems = remember {
-        mainNavigationTabs.map { tab ->
-            GlasmioTabItem<AppRoute>(
-                key = tab.rootRoute(),
-                label = tab.title,
-                iconContent = { iconModifier, iconSize, tint ->
-                    AppIcon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.title,
-                        size = iconSize,
-                        tint = tint,
-                        modifier = iconModifier,
-                    )
-                },
-            )
+    val strings = LocalAppStrings.current
+    val mainTabItems =
+        remember(strings) {
+            mainNavigationTabs.map { tab ->
+                val title = tab.title(strings)
+                GlasmioTabItem<AppRoute>(
+                    key = tab.rootRoute(),
+                    label = title,
+                    iconContent = { iconModifier, iconSize, tint ->
+                        AppIcon(
+                            imageVector = tab.icon,
+                            contentDescription = title,
+                            size = iconSize,
+                            tint = tint,
+                            modifier = iconModifier,
+                        )
+                    },
+                )
+            }
         }
-    }
-    val label = LocalAppStrings.current.Profile.Title
+    val label = strings.Profile.Title
     val profile =
         remember(label, accounts, compactProgress) {
             GlasmioTabItem<AppRoute>(

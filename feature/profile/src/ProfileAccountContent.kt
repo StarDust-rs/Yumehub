@@ -1,12 +1,12 @@
 package moe.yumeyuka.yumehub.feature.profile
 
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -26,23 +26,24 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.LocalGlasmioSidebarPressReset
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import io.github.yumeyucca.lucide.*
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.api.dto.ProfileDto
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.locale.ProfileStrings
 import moe.yumeyuka.yumehub.ui.component.*
 import moe.yumeyuka.yumehub.ui.component.placeholders.*
-import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
-import moe.yumeyuka.yumehub.ui.navigation.readingItem
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 
 /** 静态居中资料头部、三个操作卡、资料卡、主页列表入口与直接渲染的 README。 */
 internal fun LazyListScope.ProfileAccountContent(
     state: ProfileUiState,
     strings: ProfileStrings,
+    readmeDocument: MarkdownBlockDocument?,
     readmeRetrying: Boolean,
     onRetryProfile: () -> Unit,
     onRetryReadme: () -> Unit,
     onEditStatus: () -> Unit,
+    onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFollowing: () -> Unit,
     onOpenRepositories: (String, Boolean) -> Unit,
@@ -53,10 +54,16 @@ internal fun LazyListScope.ProfileAccountContent(
     val profile = content?.profile
     if (state !is ProfileUiState.Error) {
         item(key = "profile-header") {
-            ProfileHeader(profile, strings, onEditStatus, onOpenFollowing)
+            Box(Modifier.padding(bottom = 12.dp)) {
+                ProfileHeader(profile, strings, onEditStatus, onOpenFollowing)
+            }
         }
     }
-    item(key = "profile-actions") { ProfileActionCards(strings, onOpenSettings) }
+    item(key = "profile-actions") {
+        Box(Modifier.padding(bottom = 12.dp)) {
+            ProfileActionCards(strings, onEditProfile, onOpenSettings)
+        }
+    }
     if (state is ProfileUiState.Error) {
         item(key = "profile-error") {
             ReadFailureState(
@@ -68,19 +75,22 @@ internal fun LazyListScope.ProfileAccountContent(
         }
     }
     if (state !is ProfileUiState.Error) {
-        item(key = "profile-details") { ProfileDetailsSection(profile, strings) }
+        item(key = "profile-details") {
+            Box(Modifier.padding(bottom = 12.dp)) { ProfileDetailsSection(profile, strings) }
+        }
         item(key = "profile-collections") {
-            ProfileCollectionsCard(
-                profile,
-                strings,
-                onOpenRepositories,
-                onOpenStarred,
-                onOpenOrganizations,
-            )
+            Box(Modifier.padding(bottom = 12.dp)) {
+                ProfileCollectionsCard(
+                    profile,
+                    strings,
+                    onOpenRepositories,
+                    onOpenStarred,
+                    onOpenOrganizations,
+                )
+            }
         }
-        readingItem(key = "profile-readme") {
-            ProfileReadmeContent(profile, readmeRetrying, onRetryReadme)
-        }
+        profileContributionItem(profile)
+        profileReadmeItems(profile, readmeDocument, readmeRetrying, onRetryReadme)
     }
 }
 
@@ -88,10 +98,11 @@ internal fun LazyListScope.ProfileAccountContent(
 @Composable
 private fun ProfileActionCards(
     strings: ProfileStrings,
+    onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val openExternal = rememberExternalUriHandler()
-    val profileEditUrl = "https://github.com/settings/profile"
+    val profileEditUrl = "$GithubWebOrigin/settings/profile"
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -106,7 +117,7 @@ private fun ProfileActionCards(
             label = strings.EditProfile,
             icon = Lucide.Pencil,
             modifier = Modifier.weight(1f),
-            onClick = { openExternal(profileEditUrl) },
+            onClick = onEditProfile,
         )
         ProfileActionButton(
             label = strings.Settings,
@@ -163,77 +174,118 @@ internal fun ProfileDetailsSection(
 
 @Composable
 private fun ProfileDetailsRows(profile: ProfileDto, strings: ProfileStrings) {
-    val headline = profile.bio?.trim().orEmpty()
-    val organization = profile.company?.trim().orEmpty()
-    val location = profile.location?.trim().orEmpty()
+    val open = rememberExternalUriHandler()
+    val bio = profile.bio?.trim().orEmpty()
     Column {
-        if (headline.isNotEmpty()) {
-            ProfileDetailRow(headline, strings.Biography, false, Lucide.User)
-        }
-        ProfileDetailRow(
-            profile.login,
-            strings.Username,
-            headline.isNotEmpty(),
-            Lucide.AtSign,
-        )
-        if (organization.isNotEmpty() || location.isNotEmpty()) {
-            ProfileDetailRow(
-                title = organization.ifBlank { location },
-                subtitle = location.takeIf { organization.isNotEmpty() && it.isNotEmpty() },
-                showSeparator = true,
-                icon = Lucide.MapPin,
-            )
+        if (bio.isNotEmpty())
+            ProfileDetailRow(bio, strings.Biography, false, Lucide.User, multiline = true)
+        ProfileDetailRow(profile.login, strings.Username, bio.isNotEmpty(), Lucide.AtSign)
+        profile.company
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                ProfileDetailRow(it, strings.Company, true, Lucide.Building2)
+            }
+        profile.location
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                ProfileDetailRow(it, strings.Location, true, Lucide.MapPin)
+            }
+        if (profile.isHireable) ProfileDetailRow(strings.Hireable, null, true, Lucide.Briefcase)
+        profile.email
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { address ->
+                ProfileDetailRow(address, strings.PublicEmail, true, Lucide.Mail) {
+                    open(Uri.fromParts("mailto", address, null).toString())
+                }
+            }
+        val seen = mutableSetOf<String>()
+        profile.websiteUrl
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { site ->
+                val url = profileWebUrl(site)
+                if (url != null) seen.add(socialKey(url))
+                ProfileDetailRow(
+                    site,
+                    strings.Website,
+                    true,
+                    Lucide.Globe,
+                    onClick = url?.let { { open(it) } },
+                )
+            }
+        profile.twitterUsername
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9_]{1,15}")) }
+            ?.let { handle ->
+                seen.add("https://x.com/$handle")
+                seen.add("https://twitter.com/$handle")
+                ProfileDetailRow("@$handle", strings.Twitter, true, Lucide.AtSign) {
+                    open("https://x.com/$handle")
+                }
+            }
+        profile.socialAccounts.forEach { account ->
+            val url = profileWebUrl(account.url)
+            if (url != null && seen.add(socialKey(url))) {
+                ProfileDetailRow(url, strings.SocialLinks, true, Lucide.Link) { open(url) }
+            }
         }
     }
 }
 
-/** README 正文：官方 HTML 渲染，走共享阅读分组。 */
 @Composable
-internal fun ProfileReadmeContent(
+internal fun rememberProfileReadmeDocument(profile: ProfileDto?): MarkdownBlockDocument? {
+    val readme = profile?.readmeHtml?.takeIf(String::isNotBlank)
+    val repositoryUrl = profile?.let {
+        "$GithubWebOrigin/${it.login}/${if (it.isOrganization) ".github" else it.login}"
+    }
+    val pageUrl = profile?.let {
+        val path = it.readmePath ?: if (it.isOrganization) "profile/README.md" else "README.md"
+        "$repositoryUrl/blob/HEAD/${Uri.encode(path, "/")}"
+    }
+    return rememberMarkdownBlockDocument(
+        text = "",
+        enabled = readme != null,
+        pageUrl = pageUrl,
+        repositoryRootUrl = repositoryUrl,
+        html = readme,
+        readme = true,
+        transparentBackground = true,
+    )
+}
+
+/** README 正文：官方 HTML 按顶层块虚拟化渲染，走共享阅读分组。 */
+internal fun LazyListScope.profileReadmeItems(
     profile: ProfileDto?,
+    readmeDocument: MarkdownBlockDocument?,
     retrying: Boolean,
     onRetry: () -> Unit,
 ) {
     val readme = profile?.readmeHtml?.takeIf(String::isNotBlank)
     if (profile != null && readme == null) {
         if (!profile.readmeResolved) {
-            val strings = LocalAppStrings.current
-            GlasmioGroupedList {
-                GlasmioListRow(
-                    title = strings.Profile.ReadmeLoadFailed,
-                    detail = strings.Common.Retry,
-                    systemName = null,
-                    enabled = !retrying,
-                    onClick = onRetry,
-                )
+            item(key = "profile-readme:retry") {
+                val strings = LocalAppStrings.current
+                GlasmioGroupedList {
+                    GlasmioListRow(
+                        title = strings.Profile.ReadmeLoadFailed,
+                        detail = strings.Common.Retry,
+                        systemName = null,
+                        enabled = !retrying,
+                        onClick = onRetry,
+                    )
+                }
             }
         }
         return
     }
-    val repositoryUrl = profile?.let {
-        "https://github.com/${it.login}/${if (it.isOrganization) ".github" else it.login}"
-    }
-    val pageUrl = profile?.let {
-        val path = it.readmePath ?: if (it.isOrganization) "profile/README.md" else "README.md"
-        "$repositoryUrl/blob/HEAD/${Uri.encode(path, "/")}"
-    }
-    ReadingGroup(documentKey = readme) {
-        SkeletonSwap(
-            loading = profile == null,
-            placeholder = { ReadmePlaceholder() },
-        ) {
-            if (readme != null)
-                MarkdownBody(
-                    text = "",
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    pageUrl = pageUrl,
-                    repositoryRootUrl = repositoryUrl,
-                    html = readme,
-                    readme = true,
-                    transparentBackground = true,
-                )
-        }
-    }
+    markdownReadingGroup(
+        keyPrefix = "profile-readme",
+        document = readmeDocument,
+        loading = profile == null,
+        placeholder = { ReadmePlaceholder() },
+    )
 }
 
 /** 只调整资料行文字大小，卡片圆角、底色和分隔线仍使用 Glasmio。 */
@@ -243,25 +295,30 @@ private fun ProfileDetailRow(
     subtitle: String?,
     showSeparator: Boolean,
     icon: ImageVector,
+    multiline: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = GlasmioTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(60.dp),
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AppIcon(icon, contentDescription = null, size = 22.dp, tint = colors.secondaryContent)
         Column(
             Modifier.weight(1f)
-                .fillMaxHeight()
-                .glasmioGroupedListSeparator(colors.separator, visible = showSeparator),
+                .glasmioGroupedListSeparator(colors.separator, visible = showSeparator)
+                .heightIn(min = 60.dp)
+                .padding(vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Text(
                 title,
                 style = GlasmioTheme.textStyles.body.copy(fontSize = 16.sp, lineHeight = 22.sp),
                 color = colors.content,
-                maxLines = 1,
+                maxLines = if (multiline) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -275,5 +332,12 @@ private fun ProfileDetailRow(
                 )
             }
         }
+        if (onClick != null)
+            AppIcon(
+                Lucide.ExternalLink,
+                contentDescription = null,
+                size = 16.dp,
+                tint = colors.secondaryContent,
+            )
     }
 }

@@ -1,6 +1,8 @@
 package moe.yumeyuka.yumehub.data.markdown
 
 import java.net.URI
+import moe.yumeyuka.yumehub.core.model.GithubWebHost
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 
 internal data class MarkdownRepositoryUrl(
     val owner: String,
@@ -23,7 +25,7 @@ internal fun parseMarkdownRepositoryUrl(value: String?): MarkdownRepositoryUrl? 
         }
     if (
         !uri.scheme.equals("https", ignoreCase = true) ||
-            !uri.host.equals("github.com", ignoreCase = true) ||
+            !uri.host.equals(GithubWebHost, ignoreCase = true) ||
             uri.rawUserInfo != null ||
             (uri.port != -1 && uri.port != 443)
     )
@@ -32,8 +34,8 @@ internal fun parseMarkdownRepositoryUrl(value: String?): MarkdownRepositoryUrl? 
     if (segments.size < 2) return null
     val owner = decodeSegment(segments[0]) ?: return null
     val name = decodeSegment(segments[1]) ?: return null
-    if (!owner.matches(Regex("[A-Za-z0-9-]+"))) return null
-    if (!name.matches(Regex("[A-Za-z0-9_.-]+")) || name == "." || name == "..") return null
+    if (!owner.matches(MarkdownOwnerPattern)) return null
+    if (!name.matches(MarkdownRepoNamePattern) || name == "." || name == "..") return null
     // 评论锚点不能被误认为 Issue / PR 正文；应由调用方提供评论 nodeId
     val workType =
         segments.getOrNull(2)?.takeIf {
@@ -45,9 +47,12 @@ internal fun parseMarkdownRepositoryUrl(value: String?): MarkdownRepositoryUrl? 
     return MarkdownRepositoryUrl(owner, name, workType.takeIf { number != null }, number)
 }
 
+private val MarkdownOwnerPattern = Regex("[A-Za-z0-9-]+")
+private val MarkdownRepoNamePattern = Regex("[A-Za-z0-9_.-]+")
+
 private fun decodeSegment(value: String): String? =
     try {
-        URI("https://github.com/$value").path.removePrefix("/")
+        URI("$GithubWebOrigin/$value").path.removePrefix("/")
     } catch (_: Exception) {
         null
     }

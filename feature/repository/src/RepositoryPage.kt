@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,6 +39,7 @@ import java.util.LinkedHashMap
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.core.model.GithubLinkTarget
 import moe.yumeyuka.yumehub.core.model.GithubRepositoryLocation
+import moe.yumeyuka.yumehub.core.model.GithubWebHost
 import moe.yumeyuka.yumehub.core.model.parseGithubLink
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
@@ -46,6 +48,7 @@ import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.placeholders.AvatarPlaceholder
+import moe.yumeyuka.yumehub.ui.component.rememberMarkdownBlockDocument
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
@@ -123,10 +126,8 @@ fun RepositoryPage(
         overviewViewModel.refresh(force = true)
     }
     val forkViewModel: RepositoryForkViewModel = koinViewModel(key = "repository-fork-$owner-$name")
-    val forkState by forkViewModel.uiState.collectAsStateWithLifecycle()
     val listsViewModel: RepositoryListsViewModel =
         koinViewModel(key = "repository-lists-$owner-$name")
-    val repositoryLists by listsViewModel.uiState.collectAsStateWithLifecycle()
     val latestOpenRepository by rememberUpdatedState(onOpenRepository)
     // 首页收藏概览与仓库详情来自不同缓存键，必须等概览本身到达后再取固定状态。
     val homeOverview = overview.overview
@@ -157,7 +158,7 @@ fun RepositoryPage(
         remember(currentOwner, currentName) {
             Uri.Builder()
                 .scheme("https")
-                .authority("github.com")
+                .authority(GithubWebHost)
                 .appendPath(currentOwner)
                 .appendPath(currentName)
                 .build()
@@ -207,15 +208,18 @@ fun RepositoryPage(
             RepositoryDetailPage.Overview -> "overview"
         }
     // 没有外壳注入时仍分别保留概览和 README 的滚动位置。
-    val fallbackListStates = remember { LinkedHashMap<String, LazyListState>(16, 0.75f, true) }
+    val pageState = LocalAppPageState.current
     val listState =
-        LocalAppPageState.current?.listState(pageKey)
-            ?: fallbackListStates
-                .getOrPut(pageKey) { LazyListState() }
-                .also {
-                    while (fallbackListStates.size > 32) {
-                        fallbackListStates.remove(fallbackListStates.keys.first())
-                    }
+        pageState?.listState(pageKey)
+            ?: remember { LinkedHashMap<String, LazyListState>(16, 0.75f, true) }
+                .let { fallback ->
+                    fallback
+                        .getOrPut(pageKey) { LazyListState() }
+                        .also {
+                            while (fallback.size > 32) {
+                                fallback.remove(fallback.keys.first())
+                            }
+                        }
                 }
     val overviewActions = state.page == RepositoryDetailPage.Overview
     if (!overviewActions) {
@@ -255,6 +259,44 @@ fun RepositoryPage(
             }
         }
     CompositionLocalProvider(LocalPageLinkHandler provides repositoryLinkHandler) {
+        val activeRepo = (state.repository as? RepositoryLoad.Ready)?.value
+        val activeRef = state.selectedRef ?: activeRepo?.defaultBranch?.let { "refs/heads/$it" }
+        val activeRepoRoot = activeRepo?.contentRoot(activeRef)
+        val readyReadme = (state.readme as? RepositoryLoad.Ready)?.value
+        val readyReadmeHtml = readyReadme?.html?.takeIf(String::isNotBlank)
+        var anchorRequestVersion by remember { mutableIntStateOf(0) }
+        val readmeDocument =
+            rememberMarkdownBlockDocument(
+                text = "",
+                enabled = readyReadmeHtml != null,
+                pageUrl = readyReadme?.htmlUrl?.takeIf { "/blob/" in it } ?: activeRepoRoot,
+                repositoryRootUrl = activeRepoRoot,
+                ref = activeRef,
+                html = readyReadmeHtml,
+                readme = true,
+                scrollToAnchor = currentReadmeAnchor,
+                onJumpToAnchor = { anchor ->
+                    currentReadmeAnchor = anchor
+                    anchorRequestVersion++
+                },
+            )
+        LaunchedEffect(
+            currentReadmeAnchor,
+            anchorRequestVersion,
+            readmeDocument?.ready,
+            state.page,
+        ) {
+            val anchor = currentReadmeAnchor ?: return@LaunchedEffect
+            val doc = readmeDocument?.takeIf { it.ready } ?: return@LaunchedEffect
+            doc.expandAncestorsForAnchor(anchor)
+            val blockIndex = doc.anchorBlockIndex(anchor) ?: return@LaunchedEffect
+            val baseIndex =
+                when (state.page) {
+                    RepositoryDetailPage.Overview -> 3
+                    RepositoryDetailPage.Readme -> if (activeRepo != null) 2 else 1
+                }
+            listState.animateScrollToItem(baseIndex + blockIndex)
+        }
         AppPage(
             title =
                 when (state.page) {
@@ -310,8 +352,15 @@ fun RepositoryPage(
                 }
             },
             listState = listState,
-            itemSpacing = 12.dp,
+            itemSpacing = 0.dp,
             actions = {
+                if (!overviewActions) {
+                    readmeDocument?.ReadingTools(
+                        listState,
+                        if (activeRepo != null) 2 else 1,
+                        currentReadmeAnchor,
+                    )
+                }
                 if (overviewActions)
                     Box {
                         var creating by remember(viewModel, pageKey) { mutableStateOf(false) }
@@ -487,6 +536,7 @@ fun RepositoryPage(
             RepositoryDetailScreen(
                 strings = strings,
                 state = state,
+                readmeDocument = readmeDocument,
                 onBrowseFiles = {
                     if (host.navigationEnabled) latestOpenWorkspaces(currentRef, "", false, null)
                 },
@@ -547,37 +597,13 @@ fun RepositoryPage(
         onSave = overviewViewModel::save,
         onRetry = { overview.management?.sheet?.let(openSheet) },
     )
-    if (repositoryLists.failed) {
-        LoadFailureToast(Unit, profileStrings.ListLoadFailed)
-    }
-    RepositoryListsSheet(
-        state = repositoryLists,
-        onDismiss = listsViewModel::dismiss,
+    RepositoryListsSheetHost(
+        viewModel = listsViewModel,
         onRetry = { details?.let(listsViewModel::open) },
-        onAcknowledge = listsViewModel::acknowledge,
-        onToggle = listsViewModel::toggle,
-        onSave = {
-            listsViewModel.save { phase ->
-                val message =
-                    when (phase) {
-                        moe.yumeyuka.yumehub.data.cache.WritePhase.IDLE -> profileStrings.ListsSaved
-                        moe.yumeyuka.yumehub.data.cache.WritePhase.UNCERTAIN ->
-                            common.MutationUncertain
-                        else -> profileStrings.AddToListFailed
-                    }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            }
-        },
+        profileStrings = profileStrings,
+        common = common,
     )
-    RepositoryForkSheet(
-        state = forkState,
-        onDismiss = forkViewModel::dismiss,
-        onName = forkViewModel::name,
-        onDefaultBranchOnly = forkViewModel::defaultBranchOnly,
-        onCheckName = forkViewModel::checkName,
-        onCreate = forkViewModel::create,
-        onAcknowledgeUncertain = forkViewModel::acknowledgeUncertain,
-    )
+    RepositoryForkSheetHost(forkViewModel)
     RepositoryInfoSheet(
         visible = infoOpen,
         onDismiss = { infoOpen = false },
@@ -596,5 +622,52 @@ fun RepositoryPage(
                 openGithubLink(url)
             }
         },
+    )
+}
+
+@Composable
+private fun RepositoryListsSheetHost(
+    viewModel: RepositoryListsViewModel,
+    onRetry: () -> Unit,
+    profileStrings: moe.yumeyuka.yumehub.locale.ProfileStrings,
+    common: moe.yumeyuka.yumehub.locale.CommonStrings,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    if (state.failed) {
+        LoadFailureToast(Unit, profileStrings.ListLoadFailed)
+    }
+    RepositoryListsSheet(
+        state = state,
+        onDismiss = viewModel::dismiss,
+        onRetry = onRetry,
+        onAcknowledge = viewModel::acknowledge,
+        onToggle = viewModel::toggle,
+        onSave = {
+            viewModel.save { phase ->
+                val message =
+                    when (phase) {
+                        moe.yumeyuka.yumehub.data.cache.WritePhase.IDLE -> profileStrings.ListsSaved
+                        moe.yumeyuka.yumehub.data.cache.WritePhase.UNCERTAIN ->
+                            common.MutationUncertain
+                        else -> profileStrings.AddToListFailed
+                    }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        },
+    )
+}
+
+@Composable
+private fun RepositoryForkSheetHost(viewModel: RepositoryForkViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    RepositoryForkSheet(
+        state = state,
+        onDismiss = viewModel::dismiss,
+        onName = viewModel::name,
+        onDefaultBranchOnly = viewModel::defaultBranchOnly,
+        onCheckName = viewModel::checkName,
+        onCreate = viewModel::create,
+        onAcknowledgeUncertain = viewModel::acknowledgeUncertain,
     )
 }

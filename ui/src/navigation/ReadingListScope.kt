@@ -71,7 +71,6 @@ internal class ReadingLazyListScope(
             CompositionLocalProvider(
                 LocalBringIntoViewSpec provides this@ReadingLazyListScope.upstreamBringIntoViewSpec,
             ) {
-                // frame 的失活禁选由固定 Host 统一提供，不能在这里分支重挂正文。
                 content(itemScope)
             }
         }
@@ -94,7 +93,7 @@ internal class ReadingLazyListScope(
     }
 }
 
-/** 原生 Host 下显式允许正文选择；旧 renderer 或普通 LazyListScope 直接保留原 item。 */
+/** 列表宿主下显式允许正文跨块选择；普通 LazyListScope 直接保留原 item。 */
 fun LazyListScope.readingItem(
     key: Any? = null,
     contentType: Any? = null,

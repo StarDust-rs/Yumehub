@@ -39,8 +39,6 @@ interface TwoFactorRepository {
     suspend fun approve(login: String, generation: Long, request: MobileAuthRequest, digits: Int?)
 
     suspend fun reject(login: String, generation: Long, request: MobileAuthRequest)
-
-    fun forgetDeviceKey(login: String)
 }
 
 class GitHubTwoFactorRepository(
@@ -227,8 +225,6 @@ class GitHubTwoFactorRepository(
             throw TwoFactorUncertainSubmissionException("GitHub 未确认验证请求结果")
     }
 
-    override fun forgetDeviceKey(login: String) = deviceKeyManager.deleteKey(login)
-
     private suspend fun execute(
         login: String,
         generation: Long,
@@ -251,12 +247,11 @@ class GitHubTwoFactorRepository(
                 throw error
             } catch (error: Exception) {
                 val http = error as? HttpException
-                val isDefiniteHttp =
-                    http != null && http.code() in setOf(400, 401, 403, 404, 409, 422)
+                val isDefiniteHttp = http != null && http.code() in DefiniteHttpCodes
                 if (registration) {
                     val requestId =
                         http?.response()?.headers()?.get("X-GitHub-Request-Id")?.takeIf {
-                            it.matches(Regex("[A-Za-z0-9:-]{1,128}"))
+                            RequestIdPattern.matches(it)
                         }
                     val message =
                         "注册设备密钥失败：" +
@@ -299,6 +294,9 @@ class GitHubTwoFactorRepository(
     }
 
     private companion object {
+        private val RequestIdPattern = Regex("[A-Za-z0-9:-]{1,128}")
+        private val DefiniteHttpCodes = setOf(400, 401, 403, 404, 409, 422)
+
         private fun diagnosticCategory(value: String?): String =
             when (value) {
                 null -> "NONE"

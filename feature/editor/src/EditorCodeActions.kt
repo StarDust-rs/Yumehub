@@ -33,15 +33,20 @@ import io.github.yumeyucca.lucide.Search
 import io.github.yumeyucca.lucide.TextWrap
 import io.github.yumeyucca.lucide.Undo2
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.CodeLanguages
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.CodeLanguages
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
-import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import moe.yumeyuka.yumehub.ui.navigation.EditorSession
+import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 
 @Composable
-internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
+internal fun EditorTopBarActions(
+    session: EditorSession,
+    onSearch: () -> Unit,
+    onGoToLine: () -> Unit,
+    onBlame: (() -> Unit)?,
+) {
     val isCode = session.kind == EditorSessionKind.Code
     val showMenu = isCode || session.editable
 
@@ -52,35 +57,12 @@ internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val windowSize = LocalWindowInfo.current.containerSize
-    val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
     var windowScreenOrigin by remember { mutableStateOf<Offset?>(null) }
     val viewportMargin = with(density) { 12.dp.toPx() }
-    val safeWindowViewport =
-        Rect(
-            left = safeInsets.getLeft(density, layoutDirection) + viewportMargin,
-            top = safeInsets.getTop(density) + viewportMargin,
-            right =
-                windowSize.width - safeInsets.getRight(density, layoutDirection) - viewportMargin,
-            bottom = windowSize.height - safeInsets.getBottom(density) - viewportMargin,
-        )
-    // 0.1.2 的父菜单按 window 坐标定位，子菜单却将纵向边界减去 screen 原点。
-    // 两套纵向安全区取交集，使同一参数在两个分支中都不会扩大可视范围。
-    val menuViewport = windowScreenOrigin?.let { origin ->
-        val top = maxOf(safeWindowViewport.top, safeWindowViewport.top + origin.y)
-        val bottom = minOf(safeWindowViewport.bottom, safeWindowViewport.bottom + origin.y)
-        if (safeWindowViewport.width > 0f && bottom - top > viewportMargin * 2f) {
-            Rect(safeWindowViewport.left, top, safeWindowViewport.right, bottom)
-        } else {
-            // 公共区间不足库内上下各 12dp 边距时，回退到库默认的子菜单限高。
-            null
-        }
-    }
     val selectedLanguage = session.language.orEmpty().let { if (it == "plaintext") "" else it }
     val languages =
         remember(selectedLanguage) {
-            (listOf("") + CodeLanguages + selectedLanguage)
-                .filter { it != "plaintext" }
-                .distinct()
+            (listOf("") + CodeLanguages + selectedLanguage).filter { it != "plaintext" }.distinct()
         }
     val available = session.fileReadStatus == null && !session.submitting && !session.closeRequested
     val editable = session.editable && available
@@ -118,9 +100,31 @@ internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
             else null,
         )
         if (showMenu && expanded && available && windowScreenOrigin != null) {
+            val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
+            val safeWindowViewport =
+                Rect(
+                    left = safeInsets.getLeft(density, layoutDirection) + viewportMargin,
+                    top = safeInsets.getTop(density) + viewportMargin,
+                    right =
+                        windowSize.width -
+                            safeInsets.getRight(density, layoutDirection) -
+                            viewportMargin,
+                    bottom = windowSize.height - safeInsets.getBottom(density) - viewportMargin,
+                )
+            // 0.1.2 的父菜单按 window 坐标定位，子菜单却将纵向边界减去 screen 原点。
+            // 两套纵向安全区取交集，使同一参数在两个分支中都不会扩大可视范围。
+            val origin = requireNotNull(windowScreenOrigin)
+            val top = maxOf(safeWindowViewport.top, safeWindowViewport.top + origin.y)
+            val bottom = minOf(safeWindowViewport.bottom, safeWindowViewport.bottom + origin.y)
+            val menuViewport =
+                if (safeWindowViewport.width > 0f && bottom - top > viewportMargin * 2f) {
+                    Rect(safeWindowViewport.left, top, safeWindowViewport.right, bottom)
+                } else {
+                    // 公共区间不足库内上下各 12dp 边距时，回退到库默认的子菜单限高。
+                    null
+                }
             GlasmioCascadingMenu(
-                anchorBounds =
-                    menuAnchor.bounds?.translate(Offset(0f, with(density) { 12.dp.toPx() })),
+                anchorBounds = menuAnchor.bounds?.translate(Offset(0f, viewportMargin)),
                 menuAnchorState = menuAnchor,
                 title = menu.More,
                 expandedDescription = menu.Expanded,
@@ -181,6 +185,9 @@ internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
                                 onClick = onSearch,
                             ),
                         )
+                        add(GlasmioCascadingMenuItem(title = menu.GoToLine, onClick = onGoToLine))
+                        if (onBlame != null)
+                            add(GlasmioCascadingMenuItem(title = menu.Blame, onClick = onBlame))
                         add(
                             GlasmioCascadingMenuItem(
                                 title = menu.WordWrap,
@@ -224,7 +231,7 @@ internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
                                 separatorBefore = true,
                                 subtitle = session.fontSize.toString(),
                                 children =
-                                    (10..24 step 2).map { size ->
+                                    (EditorSession.FontSizeRange step 2).map { size ->
                                         GlasmioCascadingMenuItem(
                                             title = size.toString(),
                                             checked = size == session.fontSize,

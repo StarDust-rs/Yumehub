@@ -4,6 +4,11 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
 
+const val GithubWebHost = "github.com"
+const val GithubWebOrigin = "https://$GithubWebHost"
+
+private val GithubDotcomHosts = setOf(GithubWebHost, "www.$GithubWebHost")
+
 /** 网页链接的领域目标；页面路由仍由 app 映射，feature 不互相依赖。 */
 sealed interface GithubLinkTarget {
     data object Home : GithubLinkTarget
@@ -88,7 +93,12 @@ fun githubGitRefCandidates(
     val segments = location.refAndPath.split('/')
     if (segments.any(String::isEmpty)) return emptyList()
     val minRefSize =
-        if (segments.first() == "refs" && segments.getOrNull(1) in listOf("heads", "tags")) 3 else 1
+        if (
+            segments.first() == "refs" &&
+                (segments.getOrNull(1) == "heads" || segments.getOrNull(1) == "tags")
+        )
+            3
+        else 1
     return (segments.size downTo minRefSize).mapNotNull { refSize ->
         val ref = segments.take(refSize).joinToString("/")
         val path = segments.drop(refSize).joinToString("/")
@@ -115,13 +125,12 @@ fun resolveGithubGitObject(
         if (!location.directory && path.isEmpty()) return null
         return defaultRef?.let { GithubGitObject(it, path, location.anchor) }
     }
-    val knownRefs = buildList {
+    val knownRefs = buildSet {
         refs.forEach { ref ->
             if (ref.startsWith("refs/heads/") || ref.startsWith("refs/tags/")) add(ref)
         }
         defaultRef?.takeIf(String::isNotBlank)?.let(::add)
     }
-        .distinct()
     githubGitRefCandidates(location).forEach { candidate ->
         candidate.qualifiedRefs
             .firstOrNull { it in knownRefs }
@@ -138,11 +147,11 @@ fun resolveGithubGitObject(
 /** 只接管当前 dotcom 页面可承接的目标；未知路径、查询和锚点保留原 URL 供浏览器处理。 */
 fun parseGithubLink(url: String): GithubLinkTarget? {
     val uri = githubWebUri(url) ?: return null
-    if (uri.host.lowercase(Locale.ROOT) !in setOf("github.com", "www.github.com")) return null
+    if (uri.host.lowercase(Locale.ROOT) !in GithubDotcomHosts) return null
     val path = uri.rawPath.orEmpty().removePrefix("/").trimEnd('/')
     val segments =
         if (path.isEmpty()) emptyList()
-        else path.split('/').map { URI("https://github.com/$it").path.removePrefix("/") }
+        else path.split('/').map { URI("$GithubWebOrigin/$it").path.removePrefix("/") }
     if (
         segments.any { segment ->
             segment.isEmpty() ||
@@ -172,7 +181,7 @@ fun parseGithubLink(url: String): GithubLinkTarget? {
         return GithubLinkTarget.Notifications
     }
     if (
-        owner in setOf("orgs", "users") &&
+        (owner == "orgs" || owner == "users") &&
             segments.size == 4 &&
             segments[2] == "projects" &&
             anchor == null &&
@@ -223,7 +232,7 @@ fun parseGithubLink(url: String): GithubLinkTarget? {
         segments.size == 2 &&
             tab == null &&
             anchor == null &&
-            segments[1] in setOf("following", "followers")
+            (segments[1] == "following" || segments[1] == "followers")
     ) {
         return GithubLinkTarget.Collection(
             owner,
@@ -232,7 +241,7 @@ fun parseGithubLink(url: String): GithubLinkTarget? {
         )
     }
     val name = segments[1].removeSuffix(".git")
-    if (tab != null || name in setOf(".", "..") || !RepositoryName.matches(name)) return null
+    if (tab != null || name == "." || name == ".." || !RepositoryName.matches(name)) return null
     if (segments.size == 2) {
         return GithubLinkTarget.Repository(
             owner,
@@ -304,14 +313,27 @@ fun parseGithubLink(url: String): GithubLinkTarget? {
         "tree",
         "blob" -> {
             if (segments.size < 4) return null
-            // 代码行锚点仍交给浏览器；文件内的标题锚点随文件打开。
-            if (anchor != null && CodeLineAnchor.matches(anchor)) return null
-            if (segments.drop(3).any { part -> part.split('/').any(String::isEmpty) }) return null
+            if (
+                anchor != null &&
+                    CodeLineAnchor.matches(anchor) &&
+                    (segments[2] != "blob" || githubLineRange(anchor) == null)
+            )
+                return null
+            val tail = segments.subList(3, segments.size)
+            if (
+                tail.any { part ->
+                    part.isEmpty() ||
+                        part.startsWith('/') ||
+                        part.endsWith('/') ||
+                        part.contains("//")
+                }
+            )
+                return null
             GithubLinkTarget.Repository(
                 owner,
                 name,
                 GithubRepositoryLocation.GitObject(
-                    segments.drop(3).joinToString("/"),
+                    tail.joinToString("/"),
                     directory = segments[2] == "tree",
                     anchor = anchor,
                 ),
@@ -332,13 +354,13 @@ fun githubWebUri(url: String): URI? {
         }
     val scheme = uri.scheme?.lowercase(Locale.ROOT)
     val host = uri.host?.lowercase(Locale.ROOT) ?: return null
-    val dotcom = host in setOf("github.com", "www.github.com")
+    val dotcom = host in GithubDotcomHosts
     val enterprise = scheme == "https" && host.endsWith(".ghe.com") && host.length > 8
     if (
-        scheme !in setOf("https", "github") ||
+        (scheme != "https" && scheme != "github") ||
             (!dotcom && !enterprise) ||
             uri.rawUserInfo != null ||
-            uri.port !in setOf(-1, 443)
+            (uri.port != -1 && uri.port != 443)
     )
         return null
     return if (scheme == "github") URI("https" + url.substring(uri.scheme.length)) else uri
@@ -400,3 +422,24 @@ private val ReservedNames =
         "trending",
         "users",
     )
+
+/** GitHub blob links use 1-based inclusive logical lines. */
+fun githubLineRange(anchor: String?): IntRange? {
+    if (anchor == null || !CodeLineAnchor.matches(anchor)) return null
+    val first = anchor.substringBefore('-').drop(1).toIntOrNull() ?: return null
+    val last = anchor.substringAfterLast('-').drop(1).toIntOrNull() ?: return null
+    return (first..last).takeIf { first > 0 && last >= first }
+}
+
+fun githubLineAnchor(lines: IntRange): String =
+    if (lines.first == lines.last) "L${lines.first}" else "L${lines.first}-L${lines.last}"
+
+fun codeLineOffset(text: String, line: Int): Int? {
+    if (line <= 0) return null
+    var offset = 0
+    repeat(line - 1) {
+        offset = text.indexOf('\n', offset) + 1
+        if (offset == 0) return null
+    }
+    return offset
+}

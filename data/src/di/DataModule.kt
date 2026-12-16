@@ -74,7 +74,7 @@ val dataModule = module {
         }
     }
     single { SessionFailures() }
-    single { NetworkModule.provideOkHttpClient(get(), get()) }
+    single { NetworkModule.provideOkHttpClient(androidContext(), get(), get()) }
     single { ReleasePreviewImages() }
     single { HomeFavoritesStore(get(), get()) }
     single { PagingSnapshotStore(get(), get()) }
@@ -101,7 +101,7 @@ val dataModule = module {
     single { GithubDiffRepository(get(), get()) }
     single { WorkDetailRepository(get(), get(), get(), get(), get()) }
     single { WorkItemSubscriptionRepository(get(), get(), get()) }
-    single { ProfileRepository(get(), get(), get(), get()) }
+    single { ProfileRepository(get(), get(), get(), get(), get()) }
     single { ProfileCollectionsRepository(get(), get(), get(), get()) }
     single { NotificationsRepository(get(), get(), get()) }
     single { HomeFavoritesRepository(get(), get(), get()) }

@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -28,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.cache.CacheTag
 import moe.yumeyuka.yumehub.data.cache.CommandAccepted
 import moe.yumeyuka.yumehub.data.cache.DataDomain
@@ -44,6 +44,7 @@ import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.navigation.*
 import moe.yumeyuka.yumehub.ui.platform.rememberCopyText
+import moe.yumeyuka.yumehub.ui.theme.detailTitleStyle
 import moe.yumeyuka.yumehub.ui.theme.readableForeground
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.module.dsl.viewModel
@@ -118,10 +119,12 @@ fun DiscussionDetailPage(
         },
     ) {
         val detail = state.detail
+        val answerId =
+            if (detail != null) (state.answer ?: NullableValue(detail.answerId)).value else null
         val phases =
             listOf(state.answerPhase, state.upvotePhase, state.pollPhase, state.commentPhase)
         if (phases.any { it != WritePhase.IDLE })
-            item {
+            item(key = "discussion-write-phase") {
                 val uncertain = WritePhase.UNCERTAIN in phases
                 GlasmioListRow(
                     title =
@@ -172,14 +175,12 @@ fun DiscussionDetailPage(
                 ) {
                     if (detail == null) return@LoadingContent
                     val parent = detail.parent
-                    if (parent != null)
+                    if (parent != null) {
+                        val parentIsAnswer = parent.id == answerId
                         DiscussionCommentCard(
                             comment =
-                                parent.copy(
-                                    isAnswer =
-                                        parent.id ==
-                                            (state.answer ?: NullableValue(detail.answerId)).value,
-                                ),
+                                if (parent.isAnswer == parentIsAnswer) parent
+                                else parent.copy(isAnswer = parentIsAnswer),
                             pageUrl = detail.url,
                             onOpenReplies = null,
                             enabled = host.navigationEnabled,
@@ -192,7 +193,7 @@ fun DiscussionDetailPage(
                                     viewModel.toggleReaction(id, content, reacted)
                             },
                         )
-                    else {
+                    } else {
                         DiscussionPostCard(
                             detail = detail,
                             enabled = host.navigationEnabled,
@@ -252,13 +253,11 @@ fun DiscussionDetailPage(
                 comments::load,
                 placeholder = { ReadingGroup { ThreadContentPlaceholder() } },
             ) { comment, _ ->
+                val isAnswer = comment.id == answerId
                 DiscussionCommentCard(
                     comment =
-                        comment.copy(
-                            isAnswer =
-                                comment.id ==
-                                    (state.answer ?: NullableValue(detail.answerId)).value,
-                        ),
+                        if (comment.isAnswer == isAnswer) comment
+                        else comment.copy(isAnswer = isAnswer),
                     pageUrl = detail.url,
                     onOpenReplies = openReplies,
                     enabled = host.navigationEnabled,
@@ -296,11 +295,13 @@ private fun DiscussionPostCard(
     val colors = GlasmioTheme.colors
     val copy = rememberCopyText()
     val metadata =
-        listOfNotNull(
-                formatRelativeTime(detail.createdAt, strings.Notifications),
-                detail.labels.firstOrNull() ?: detail.category.takeIf(String::isNotBlank),
-            )
-            .joinToString(" · ")
+        remember(detail.createdAt, detail.labels, detail.category, strings.Notifications) {
+            listOfNotNull(
+                    formatRelativeTime(detail.createdAt, strings.Notifications),
+                    detail.labels.firstOrNull() ?: detail.category.takeIf(String::isNotBlank),
+                )
+                .joinToString(" · ")
+        }
     ReadingGroup(documentKey = detail.bodyHtml.takeIf(String::isNotBlank)) {
         CommentAuthorHeader(
             author = detail.author,
@@ -319,12 +320,7 @@ private fun DiscussionPostCard(
         Text(
             detail.title,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            style =
-                GlasmioTheme.typography.headlineLarge.copy(
-                    fontSize = 22.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
+            style = detailTitleStyle(FontWeight.Bold),
             color = colors.content,
         )
         DiscussionBody(detail.bodyHtml, detail.url, post = true)
@@ -516,7 +512,7 @@ internal class DiscussionDetailViewModel(
     private val mutableState = MutableStateFlow(DiscussionDetailState())
     val state = mutableState.asStateFlow()
     val reactionUpdates = source.reactionUpdates(account)
-    private val mutableReactionFailure = MutableStateFlow<Exception?>(null)
+    private val mutableReactionFailure = MutableStateFlow<Any?>(null)
     val reactionFailure = mutableReactionFailure.asStateFlow()
     private var job: Job? = null
     private var commentDraft = ""
@@ -870,8 +866,7 @@ internal class DiscussionDetailViewModel(
                     )
                 }
                 if (write.phase == WritePhase.REJECTED || write.phase == WritePhase.UNCERTAIN) {
-                    mutableReactionFailure.value =
-                        IllegalStateException(write.message ?: "Reaction failed")
+                    mutableReactionFailure.value = Any()
                 }
             }
         }
@@ -889,7 +884,7 @@ internal class DiscussionDetailViewModel(
         ensureReactionObserver(subjectId, sourceReactions)
         if (slot.phase == WritePhase.UNCERTAIN) {
             coordinator.reconcile(key) { source.reactions(account, subjectId) }
-            mutableReactionFailure.value = IllegalStateException("Result unconfirmed")
+            mutableReactionFailure.value = Any()
             return
         }
         val reactions = slot.visible ?: previous?.reactions ?: sourceReactions
@@ -938,7 +933,7 @@ internal class DiscussionDetailViewModel(
                 if (latest.phase == WritePhase.UNCERTAIN) {
                     activeCoord.reconcile(key) { source.reactions(account, subjectId) }
                 }
-                mutableReactionFailure.value = IllegalStateException("Result unconfirmed")
+                mutableReactionFailure.value = Any()
             }
         }
     }
@@ -961,7 +956,7 @@ internal class DiscussionDetailViewModel(
                 source = commentDraft,
                 submitEnabled = validComment(commentDraft) && canSubmitComment(key),
                 pageUrl = detail.url,
-                repositoryRootUrl = "https://github.com/${route.owner}/${route.name}",
+                repositoryRootUrl = "$GithubWebOrigin/${route.owner}/${route.name}",
                 submitLabel = CurrentAppStrings.current.WorkDetail.Publish,
                 onSourceChange = { text ->
                     commentDraft = text

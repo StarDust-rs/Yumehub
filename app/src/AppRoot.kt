@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -53,16 +52,15 @@ import moe.yumeyuka.yumehub.feature.auth.LoginScreen
 import moe.yumeyuka.yumehub.feature.auth.R as AuthResources
 import moe.yumeyuka.yumehub.feature.auth.TwoFactorOverlay
 import moe.yumeyuka.yumehub.feature.auth.TwoFactorViewModel
-import moe.yumeyuka.yumehub.feature.markdown.MarkdownPresentationHost
-import moe.yumeyuka.yumehub.feature.markdown.officialGithubMarkdownRenderer
+import moe.yumeyuka.yumehub.feature.markdown.nativeMarkdownRenderer
 import moe.yumeyuka.yumehub.feature.profile.SettingsViewModel
 import moe.yumeyuka.yumehub.navigation.AppNavigationComponent
 import moe.yumeyuka.yumehub.navigation.AppNavigationShell
 import moe.yumeyuka.yumehub.navigation.NavigationSession
 import moe.yumeyuka.yumehub.navigation.openLink
 import moe.yumeyuka.yumehub.ui.component.FpsCounter
-import moe.yumeyuka.yumehub.ui.component.TextSelectionHost
 import moe.yumeyuka.yumehub.ui.component.LocalMarkdownRenderer
+import moe.yumeyuka.yumehub.ui.component.TextSelectionHost
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 import moe.yumeyuka.yumehub.ui.theme.YumehubTheme
 import org.koin.androidx.compose.koinViewModel
@@ -90,7 +88,6 @@ internal fun AppRoot(
 
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
     PendingLinkEffect(navigationComponent, authState, loginOpen)
-    val twoFactorState by twoFactorViewModel.uiState.collectAsStateWithLifecycle()
     val themeMode by settingsViewModel.themeMode.collectAsStateWithLifecycle()
     val accentArgb by settingsViewModel.accentColor.collectAsStateWithLifecycle()
     val liquidGlassEnabled by settingsViewModel.liquidGlassEnabled.collectAsStateWithLifecycle()
@@ -101,7 +98,7 @@ internal fun AppRoot(
     val hdrOutput = glassHdrEnabled && liquidGlassEnabled && !reduceTransparency
     LaunchedEffect(hdrOutput) { updateGlassHdrOutput(hdrOutput) }
     val isDark = themeMode.isDark()
-    SideEffect { updateSystemBarAppearance(isDark) }
+    LaunchedEffect(isDark) { updateSystemBarAppearance(isDark) }
 
     DisposableEffect(lifecycle, twoFactorViewModel) {
         val observer = LifecycleEventObserver { _, _ ->
@@ -135,7 +132,6 @@ internal fun AppRoot(
             when (event) {
                 is AuthEvent.AuthorizationFailed ->
                     Toast.makeText(context, event.message, Toast.LENGTH_LONG).show()
-                AuthEvent.SignedOut -> Unit
             }
         }
     }
@@ -148,7 +144,7 @@ internal fun AppRoot(
         topBarBlurEnabled = topBarBlurEnabled,
     ) {
         CompositionLocalProvider(
-            LocalMarkdownRenderer provides officialGithubMarkdownRenderer,
+            LocalMarkdownRenderer provides nativeMarkdownRenderer,
         ) {
             GlasmioBackdropHost(
                 sampledContent = {
@@ -180,31 +176,18 @@ internal fun AppRoot(
                                         CompositionLocalProvider(
                                             LocalViewModelStoreOwner provides sessionOwner,
                                         ) {
-                                            MarkdownPresentationHost {
-                                                AppNavigationShell(
-                                                    navigationComponent = navigationComponent,
-                                                    currentLogin = currentAuthState.login,
-                                                    accounts = tokens.accounts,
-                                                    onAddAccount = openLogin,
-                                                    onSwitchAccount = requestSwitch,
-                                                    onSignOut = authViewModel::signOut,
-                                                    settingsViewModel = settingsViewModel,
-                                                )
-                                            }
+                                            AppNavigationShell(
+                                                navigationComponent = navigationComponent,
+                                                currentLogin = currentAuthState.login,
+                                                accounts = tokens.accounts,
+                                                onAddAccount = openLogin,
+                                                onSwitchAccount = requestSwitch,
+                                                onSignOut = authViewModel::signOut,
+                                                settingsViewModel = settingsViewModel,
+                                            )
                                         }
                                     }
-                                    TwoFactorOverlay(
-                                        state = twoFactorState,
-                                        consumeNotice = twoFactorViewModel::consumeNotice,
-                                        onDigitsChange = twoFactorViewModel::onDigitsChange,
-                                        onApprove = twoFactorViewModel::approve,
-                                        onReject = twoFactorViewModel::reject,
-                                        onDismiss = twoFactorViewModel::dismiss,
-                                        onAcknowledgeSubmissionUncertain =
-                                            twoFactorViewModel::acknowledgeSubmissionUncertain,
-                                        onAcknowledgeRegistrationUncertain =
-                                            twoFactorViewModel::acknowledgeRegistrationUncertain,
-                                    )
+                                    AppTwoFactorOverlay(twoFactorViewModel)
                                     if (fpsCounter) {
                                         FpsCounter(
                                             Modifier.align(Alignment.TopEnd)
@@ -259,7 +242,7 @@ internal fun LoginRoot(
     val settings: SettingsStore = koinInject()
     val themeMode by settings.themeMode.state.collectAsStateWithLifecycle()
     val isDark = themeMode.isDark()
-    SideEffect { updateSystemBarAppearance(isDark) }
+    LaunchedEffect(isDark) { updateSystemBarAppearance(isDark) }
     YumehubTheme(isDark = isDark) {
         GlasmioBackdropHost(
             modifier = Modifier.fillMaxSize(),
@@ -278,6 +261,21 @@ internal fun LoginRoot(
             },
         )
     }
+}
+
+@Composable
+private fun AppTwoFactorOverlay(viewModel: TwoFactorViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    TwoFactorOverlay(
+        state = state,
+        consumeNotice = viewModel::consumeNotice,
+        onDigitsChange = viewModel::onDigitsChange,
+        onApprove = viewModel::approve,
+        onReject = viewModel::reject,
+        onDismiss = viewModel::dismiss,
+        onAcknowledgeSubmissionUncertain = viewModel::acknowledgeSubmissionUncertain,
+        onAcknowledgeRegistrationUncertain = viewModel::acknowledgeRegistrationUncertain,
+    )
 }
 
 @Composable

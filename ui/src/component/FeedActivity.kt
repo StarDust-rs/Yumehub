@@ -27,11 +27,19 @@ import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.*
 import io.github.yumeyucca.lucide.*
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.api.dto.*
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.placeholders.AnimatedCardField
 import moe.yumeyuka.yumehub.ui.theme.ActivityColors
 import moe.yumeyuka.yumehub.ui.theme.readableForeground
+
+private const val GithubRecommendationActor = "github"
+private const val GithubRecommendationAvatar = "$GithubWebOrigin/$GithubRecommendationActor.png"
+private val FeedPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
+private val FeedLineHeightStyle =
+    LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val FeedActionTintSpec = tween<androidx.compose.ui.graphics.Color>(180)
 
 @Composable
 fun FeedActivity(
@@ -55,11 +63,9 @@ fun FeedActivity(
             event.type == "ReleaseEvent" ||
                 event.type == "IssuesEvent" ||
                 event.type == "DiscussionEvent" -> ActivityColors.success
-            event.type.startsWith("PullRequest") || event.type == "ForkEvent" ->
-                ActivityColors.done
+            event.type.startsWith("PullRequest") || event.type == "ForkEvent" -> ActivityColors.done
             event.type == "WatchEvent" -> ActivityColors.starred
-            event.type == "PublicEvent" || event.type == "MemberEvent" ->
-                ActivityColors.severe
+            event.type == "PublicEvent" || event.type == "MemberEvent" -> ActivityColors.severe
             event.type == "CreateEvent" -> ActivityColors.accent
             else -> ActivityColors.neutral
         }
@@ -109,9 +115,8 @@ fun FeedActivity(
                     },
                 ) {
                     UserAvatar(
-                        url =
-                            if (recommended) "https://github.com/github.png" else actor?.avatarUrl,
-                        login = if (recommended) "github" else actor?.login,
+                        url = if (recommended) GithubRecommendationAvatar else actor?.avatarUrl,
+                        login = if (recommended) GithubRecommendationActor else actor?.login,
                         type = if (recommended) null else actor?.type,
                         size = avatarSize,
                     )
@@ -131,39 +136,46 @@ fun FeedActivity(
                     )
                 }
             }
-            Text(
-                buildAnnotatedString {
-                    actor?.login?.takeIf(String::isNotBlank)?.let { login ->
-                        withStyle(
-                            SpanStyle(
-                                color = colors.content,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                        ) {
-                            append(login)
+            val headerText =
+                remember(actor?.login, activityLabel, colors.content) {
+                    buildAnnotatedString {
+                        actor?.login?.takeIf(String::isNotBlank)?.let { login ->
+                            withStyle(
+                                SpanStyle(
+                                    color = colors.content,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            ) {
+                                append(login)
+                            }
+                            append(" ")
                         }
-                        append(" ")
+                        append(activityLabel)
                     }
-                    append(activityLabel)
-                },
-                modifier = Modifier.weight(1f),
-                style =
+                }
+            val headerStyle =
+                remember(styles.body) {
                     styles.body.copy(
                         fontSize = 14.sp,
                         lineHeight = 18.sp,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        lineHeightStyle =
-                            LineHeightStyle(
-                                LineHeightStyle.Alignment.Center,
-                                LineHeightStyle.Trim.None,
-                            ),
-                    ),
+                        platformStyle = FeedPlatformTextStyle,
+                        lineHeightStyle = FeedLineHeightStyle,
+                    )
+                }
+            Text(
+                headerText,
+                modifier = Modifier.weight(1f),
+                style = headerStyle,
                 color = colors.secondaryContent,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            formatRelativeTime(event.createdAt, strings.Notifications)?.let { time ->
+            val relativeTime =
+                remember(event.createdAt, strings.Notifications) {
+                    formatRelativeTime(event.createdAt, strings.Notifications)
+                }
+            relativeTime?.let { time ->
                 Text(
                     time,
                     style = styles.footnote.copy(fontSize = 13.sp, lineHeight = 17.sp),
@@ -244,7 +256,8 @@ private fun FeedUserDetails(user: UserDto) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        AnimatedCardField(user.takeIf { it.publicRepos != null || it.followers != null }) { profile ->
+        AnimatedCardField(user.takeIf { it.publicRepos != null || it.followers != null }) { profile
+            ->
             Text(
                 listOfNotNull(
                         profile.publicRepos?.let(strings.Explore.RepositoryCount),
@@ -286,17 +299,19 @@ private fun FeedAction(
             if (selected) Lucide.Check else Lucide.Plus
         } else Lucide.Star
     val filled = !following && selected
+    val colors = GlasmioTheme.colors
+    val starredTint =
+        remember(colors.accent, colors.elevatedBackground, colors.content) {
+            readableForeground(
+                preferred = colors.accent,
+                background = colors.elevatedBackground,
+                fallback = colors.content,
+            )
+        }
     val tint by
         animateColorAsState(
-            targetValue =
-                if (!following && selected)
-                    readableForeground(
-                        preferred = GlasmioTheme.colors.accent,
-                        background = GlasmioTheme.colors.elevatedBackground,
-                        fallback = GlasmioTheme.colors.content,
-                    )
-                else GlasmioTheme.colors.content,
-            animationSpec = tween(180),
+            targetValue = if (!following && selected) starredTint else colors.content,
+            animationSpec = FeedActionTintSpec,
             label = "feed-action-tint",
         )
     GlasmioButton(
@@ -322,17 +337,16 @@ private fun FeedAction(
                 filled = filled,
                 tint = tint,
             )
+            val baseBody = GlasmioTheme.textStyles.body
             val style =
-                GlasmioTheme.textStyles.body.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    lineHeightStyle =
-                        LineHeightStyle(
-                            LineHeightStyle.Alignment.Center,
-                            LineHeightStyle.Trim.None,
-                        ),
-                )
+                remember(baseBody) {
+                    baseBody.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        platformStyle = FeedPlatformTextStyle,
+                        lineHeightStyle = FeedLineHeightStyle,
+                    )
+                }
             Text(
                 if (state.phase == moe.yumeyuka.yumehub.data.cache.WritePhase.PENDING)
                     "$label · ${strings.Common.MutationPending}"
@@ -351,12 +365,8 @@ private fun FeedAction(
             color = GlasmioTheme.colors.secondaryContent,
         )
     }
-    GlasmioAlertDialog(
-        visible = confirm,
-        onDismissRequest = { confirm = false },
-        title = strings.Explore.Unfollow,
-        message = strings.Explore.UnfollowPrompt,
-        buttons =
+    val buttons =
+        remember(strings, onToggle) {
             listOf(
                 GlasmioAlertButtonSpec(
                     strings.Common.Cancel,
@@ -371,7 +381,14 @@ private fun FeedAction(
                     },
                     GlasmioAlertButtonRole.Destructive,
                 ),
-            ),
+            )
+        }
+    GlasmioAlertDialog(
+        visible = confirm,
+        onDismissRequest = { confirm = false },
+        title = strings.Explore.Unfollow,
+        message = strings.Explore.UnfollowPrompt,
+        buttons = buttons,
     )
 }
 

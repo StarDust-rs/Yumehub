@@ -1,6 +1,10 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,34 +16,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import java.net.URI
 import kotlinx.coroutines.launch
 import moe.yumeyuka.markdown.compose.HtmlStyles
 import moe.yumeyuka.markdown.compose.NativeHtmlActions
 import moe.yumeyuka.markdown.compose.NativeHtmlDocument
-import moe.yumeyuka.markdown.compose.NativeHtmlSelectionMode
 import moe.yumeyuka.markdown.compose.NativeHtmlViewport
 import moe.yumeyuka.markdown.core.isSafeHtmlMailto
 import moe.yumeyuka.yumehub.data.markdown.GithubMarkdownRepository
+import moe.yumeyuka.yumehub.ui.component.LocalMarkdownSelectionHosted
 import moe.yumeyuka.yumehub.ui.component.MarkdownActions
+import moe.yumeyuka.yumehub.ui.component.MarkdownBlockDocument
 import moe.yumeyuka.yumehub.ui.component.MarkdownContent
 import moe.yumeyuka.yumehub.ui.component.MarkdownRenderer
 import org.koin.compose.koinInject
 
-/** 统一适配入口；图片及 HTML 专有布局交给现有 WebView，其余内容使用原生库。 */
-internal object NativeMarkdownRenderer : MarkdownRenderer {
-    override val supportsHostedSelection: Boolean = true
+val nativeMarkdownRenderer: MarkdownRenderer = NativeMarkdownRenderer
 
+/** 正文与 HTML 布局由 Compose 排版。SVG 使用原生动画或 resvg 位图。 */
+internal object NativeMarkdownRenderer : MarkdownRenderer {
     @Composable
-    override fun SelectionHost(
-        active: Boolean,
-        modifier: Modifier,
-        content: @Composable (Modifier) -> Unit,
-    ) {
-        NativeMarkdownSelectionHost(active, modifier, content)
-    }
+    override fun OfflineLibrary(onDismiss: () -> Unit) = MarkdownOfflineLibrary(onDismiss)
 
     @Composable
     override fun Render(
@@ -49,7 +51,6 @@ internal object NativeMarkdownRenderer : MarkdownRenderer {
     ) {
         val repository: GithubMarkdownRepository = koinInject()
         val session = rememberMarkdownSession(repository)
-        val hostActive = LocalNativeMarkdownHostActive.current
         key(
             repository,
             session.revision,
@@ -63,8 +64,13 @@ internal object NativeMarkdownRenderer : MarkdownRenderer {
             actions.onTaskChanged != null,
             actions.onCommitSuggestion != null,
         ) {
-            MarkdownSurface(content, modifier, actions, repository, session.isCurrent,
-                hostActive = hostActive, native = true)
+            MarkdownSurface(
+                content = content,
+                modifier = modifier,
+                actions = actions,
+                repository = repository,
+                isCurrentAccount = session.isCurrent,
+            )
         }
     }
 
@@ -78,7 +84,6 @@ internal object NativeMarkdownRenderer : MarkdownRenderer {
     ) {
         val repository: GithubMarkdownRepository = koinInject()
         val session = rememberMarkdownSession(repository)
-        val hostActive = LocalNativeMarkdownHostActive.current
         key(
             repository,
             session.revision,
@@ -91,8 +96,6 @@ internal object NativeMarkdownRenderer : MarkdownRenderer {
             MarkdownSurface(
                 content = content,
                 visible = visible,
-                hostActive = hostActive,
-                native = true,
                 viewport = true,
                 contentPadding = contentPadding,
                 modifier = modifier,
@@ -102,6 +105,13 @@ internal object NativeMarkdownRenderer : MarkdownRenderer {
             )
         }
     }
+
+    @Composable
+    override fun rememberBlockDocument(
+        content: MarkdownContent,
+        actions: MarkdownActions,
+        onJumpToAnchor: ((String) -> Unit)?,
+    ): MarkdownBlockDocument = rememberNativeMarkdownBlockDocument(content, actions, onJumpToAnchor)
 }
 
 /** 所有库回调都在适配边界重新核对会话、文档和 HTML 版本。 */
@@ -113,15 +123,12 @@ internal fun NativeMarkdownBoundContent(
     modifier: Modifier,
     actions: MarkdownActions,
     isCurrentAccount: () -> Boolean,
-    webLayout: Boolean,
-    initialHeightPx: Int,
     visible: Boolean = true,
     viewport: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
     scrollToAnchor: String? = null,
     onReady: (NativeMarkdownRevision) -> Unit = {},
     onRenderFailure: (NativeMarkdownRevision) -> Unit = {},
-    selectionHosted: Boolean = false,
 ): NativeMarkdownBinding {
     val binding =
         rememberNativeMarkdownBinding(
@@ -134,40 +141,6 @@ internal fun NativeMarkdownBoundContent(
             onReady = onReady,
             onRenderFailure = onRenderFailure,
         )
-    if (webLayout) {
-        MarkdownWebContent(
-            initialHeightPx = initialHeightPx,
-            content = document.request.copy(scrollToAnchor = binding.scrollToAnchor),
-            requested = state.request,
-            allowInteraction = binding.allowsInteraction(),
-            html = document.html,
-            style = style,
-            modifier = modifier,
-            actions =
-                MarkdownActions(
-                    onOpenLink = binding.actions.onOpenLink,
-                    onTaskChanged =
-                        actions.onTaskChanged?.let {
-                            { position, checked ->
-                                binding.actions.onTaskChanged?.invoke(position, checked)
-                            }
-                        },
-                    onCommitSuggestion =
-                        actions.onCommitSuggestion?.let {
-                            { id, html -> binding.actions.onCommitSuggestion?.invoke(id, html) }
-                        },
-                ),
-            isCurrentAccount = binding.ownsDocument,
-            onReady = binding.actions.onReady,
-            viewportScrolling = viewport,
-            contentPadding = contentPadding,
-            visible = visible,
-            resourceRevision = document.revision,
-            viewerLogin = document.viewerLogin,
-            onRenderFailure = { if (binding.ownsDocument()) onRenderFailure(document.revision) },
-        )
-        return binding
-    }
     val resumed = rememberNativeMarkdownResumed()
     val slots =
         rememberNativeMarkdownSlots(
@@ -175,18 +148,43 @@ internal fun NativeMarkdownBoundContent(
             isInteractive = binding.allowsInteraction,
             mediaActive = binding.allowsInteraction() && resumed,
             resourceRevision = document.revision,
+            cacheNamespace = document.cacheNamespace,
         )
     if (viewport) {
-        NativeHtmlViewport(
-            content = document.content,
-            style = style,
-            modifier = modifier,
-            actions = binding.actions,
-            slots = slots,
-            contentPadding = contentPadding,
-            scrollToAnchor = binding.scrollToAnchor,
-            documentRevision = document.revision,
-        )
+        val listState = rememberLazyListState()
+        Box(modifier) {
+            NativeHtmlViewport(
+                content = document.content,
+                style = style,
+                modifier = Modifier.fillMaxSize(),
+                listState = listState,
+                tools = { blocks ->
+                    if (visible)
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .zIndex(1f)
+                                .padding(
+                                    top = contentPadding.calculateTopPadding() + 4.dp,
+                                    end = 8.dp,
+                                ),
+                        ) {
+                            MarkdownReadingTools(
+                                blocks,
+                                document.request,
+                                listState,
+                                0,
+                                scrollToAnchor,
+                                binding.ownsDocument,
+                            )
+                        }
+                },
+                actions = binding.actions,
+                slots = slots,
+                contentPadding = contentPadding,
+                scrollToAnchor = binding.scrollToAnchor,
+                documentRevision = document.revision,
+            )
+        }
     } else {
         NativeHtmlDocument(
             content = document.content,
@@ -196,9 +194,7 @@ internal fun NativeMarkdownBoundContent(
             slots = slots,
             scrollToAnchor = binding.scrollToAnchor,
             documentRevision = document.revision,
-            selectionMode =
-                if (selectionHosted) NativeHtmlSelectionMode.Inherited
-                else NativeHtmlSelectionMode.Own,
+            hostedSelection = LocalMarkdownSelectionHosted.current,
         )
     }
     return binding
@@ -235,69 +231,80 @@ internal fun rememberNativeMarkdownBinding(
     var anchor by remember { mutableStateOf<String?>(null) }
     var documentFatal by remember(document.revision) { mutableStateOf(false) }
     var laidOut by remember(document.revision) { mutableStateOf(false) }
-    val ownsDocument = { mount.active && latestAccount() && latestState.owns(document) }
-    val allowsInteraction = {
-        ownsDocument() && latestState.allowsInteraction(document) && latestVisible && !documentFatal
-    }
+    val ownsDocument =
+        remember(document.revision, mount) {
+            { mount.active && latestAccount() && latestState.owns(document) }
+        }
+    val allowsInteraction =
+        remember(document.revision, mount) {
+            {
+                ownsDocument() &&
+                    latestState.allowsInteraction(document) &&
+                    latestVisible &&
+                    !documentFatal
+            }
+        }
     LaunchedEffect(document.revision, scrollToAnchor) {
         anchor = scrollToAnchor.takeIf { ownsDocument() }
     }
+    val canTask = actions.onTaskChanged != null && allowsInteraction()
+    val canCommit = actions.onCommitSuggestion != null && allowsInteraction()
     val nativeActions =
-        NativeHtmlActions(
-            onOpenLink = { href ->
-                if (allowsInteraction()) {
-                    val local = nativeMarkdownLocalAnchor(href, document.request.pageUrl)
-                    if (local != null) {
-                        scope.launch {
-                            // 先消费旧请求，同一锚点被再次点击时也会重新定位。
-                            anchor = null
-                            withFrameNanos {}
-                            if (allowsInteraction()) anchor = local
+        remember(document.revision, mount, canTask, canCommit) {
+            NativeHtmlActions(
+                onOpenLink = { href ->
+                    if (allowsInteraction()) {
+                        val local = nativeMarkdownLocalAnchor(href, document.request.pageUrl)
+                        if (local != null) {
+                            scope.launch {
+                                // 先消费旧请求，同一锚点被再次点击时也会重新定位。
+                                anchor = null
+                                withFrameNanos {}
+                                if (allowsInteraction()) anchor = local
+                            }
+                        } else if (nativeMarkdownHttpsUri(href) != null || isSafeHtmlMailto(href)) {
+                            latestActions.onOpenLink(href)
                         }
-                    } else if (nativeMarkdownHttpsUri(href) != null || isSafeHtmlMailto(href)) {
-                        latestActions.onOpenLink(href)
                     }
-                }
-            },
-            onTaskChanged =
-                actions.onTaskChanged
-                    ?.takeIf { allowsInteraction() }
-                    ?.let {
+                },
+                onTaskChanged =
+                    if (canTask) {
                         { position, checked ->
                             if (allowsInteraction()) {
                                 latestActions.onTaskChanged?.invoke(position, checked)
                             }
                         }
-                    },
-            onCommitSuggestion =
-                actions.onCommitSuggestion
-                    ?.takeIf { allowsInteraction() }
-                    ?.let {
+                    } else null,
+                onCommitSuggestion =
+                    if (canCommit) {
                         { suggestionId, html ->
                             if (allowsInteraction()) {
                                 latestActions.onCommitSuggestion?.invoke(suggestionId, html)
                             }
                         }
-                    },
-            onReady = {
-                if (ownsDocument() && !documentFatal && !laidOut) {
-                    laidOut = true
-                    latestReady(document.revision)
-                }
-            },
-            onError = { issue ->
-                if (ownsDocument() && issue.isDocumentFatal) {
-                    documentFatal = true
-                    latestFailure(document.revision)
-                }
-            },
+                    } else null,
+                onReady = {
+                    if (ownsDocument() && !documentFatal && !laidOut) {
+                        laidOut = true
+                        latestReady(document.revision)
+                    }
+                },
+                onError = { issue ->
+                    if (ownsDocument() && issue.isDocumentFatal) {
+                        documentFatal = true
+                        latestFailure(document.revision)
+                    }
+                },
+            )
+        }
+    return remember(nativeActions, ownsDocument, allowsInteraction, anchor) {
+        NativeMarkdownBinding(
+            nativeActions,
+            ownsDocument,
+            allowsInteraction,
+            anchor,
         )
-    return NativeMarkdownBinding(
-        nativeActions,
-        ownsDocument,
-        allowsInteraction,
-        anchor,
-    )
+    }
 }
 
 private class NativeMarkdownMount {
@@ -309,13 +316,10 @@ internal fun nativeMarkdownHttpsUri(value: String): URI? = runCatching {
 }
     .getOrNull()
     ?.takeIf { uri ->
-        uri.scheme.equals("https", true) &&
-            !uri.host.isNullOrBlank() &&
-            uri.rawUserInfo == null &&
-            !uri.host.equals("appassets.androidplatform.net", true)
+        uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.rawUserInfo == null
     }
 
-private fun nativeMarkdownLocalAnchor(href: String, pageUrl: String?): String? {
+internal fun nativeMarkdownLocalAnchor(href: String, pageUrl: String?): String? {
     if (href.startsWith('#')) return href
     val target = nativeMarkdownHttpsUri(href) ?: return null
     val page = pageUrl?.let(::nativeMarkdownHttpsUri) ?: return null

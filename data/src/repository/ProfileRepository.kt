@@ -8,13 +8,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import moe.yumeyuka.yumehub.data.api.GitHubApi
 import moe.yumeyuka.yumehub.data.api.GitHubGraphQlApi
+import moe.yumeyuka.yumehub.data.api.dto.EditableProfile
 import moe.yumeyuka.yumehub.data.api.dto.GraphQlRequest
-import moe.yumeyuka.yumehub.data.api.dto.ProfileBadgeDto
 import moe.yumeyuka.yumehub.data.api.dto.ProfileDto
 import moe.yumeyuka.yumehub.data.api.dto.ProfileOrganizationDto
 import moe.yumeyuka.yumehub.data.api.dto.ProfileSocialAccountDto
@@ -30,19 +33,40 @@ import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
 /**
  * 读取自己与其他用户的个人主页资料，并维护共享关注状态。
  *
- * 扩展资料沿用官方 APK 1.283.0 的 `UserProfileFragment` / `UserOrganizationQuery`（sg70），扩展字段不可用时逐步回退到较小的
- * GraphQL 查询。
+ * 用户 README 字段不可用时，保留可读取的主页资料。
  */
 class ProfileRepository(
     private val graphQlApi: GitHubGraphQlApi,
     private val cache: CachedDataRepository,
     private val tokenStore: TokenStore,
     private val json: Json,
+    private val api: GitHubApi,
 ) {
     val account: String
         get() = tokenStore.accountLogin.value
 
     suspend fun mutations(account: String): MutationCoordinator = cache.mutations(account)
+
+    fun contributions(account: String, login: String, year: Int?) =
+        cache.resource(
+            account = account,
+            key = "contributions.v1:${login.lowercase()}:${year ?: "recent"}",
+            serializer = ProfileContributions.serializer(),
+            maxAgeMillis = 10 * 60_000L,
+            tags = setOf(CacheTag(DataDomain.Profile, null)),
+        )
+
+    suspend fun loadContributions(
+        account: String,
+        login: String,
+        year: Int?,
+    ): ProfileContributions {
+        val session = GithubGraphQlSession(graphQlApi, tokenStore, account)
+        val data = session.execute(ContributionsQuery, contributionVariables(login, year))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            parseContributions(data)
+        }
+    }
 
     fun resource(account: String): CachedResource<ProfileDto> =
         cache.resource(
@@ -56,6 +80,78 @@ class ProfileRepository(
     fun refresh(account: String, force: Boolean = false) =
         resource(account).refresh(force) { load(account) }
 
+    /** 同一次编辑绑定到打开页面时的会话，切换账号或重新登录后旧草稿不能再提交。 */
+    inner class Editor
+    internal constructor(private val account: String, private val generation: Long) {
+        private fun authorization() =
+            tokenStore.authorization(account, generation).getValue("Authorization")
+
+        suspend fun load(): EditableProfile {
+            val result = api.editableProfile(authorization())
+            tokenStore.requireSession(account, generation)
+            check(result.login.equals(account, true))
+            return result
+        }
+
+        suspend fun socialLinks(): List<String> {
+            val links = api.socialAccounts(authorization())
+            synchronized(tokenStore.responseCacheSession.lock) {
+                tokenStore.requireSession(account, generation)
+                val resource = resource(account)
+                val profile = resource.cached
+                if (profile != null && profile.socialAccounts != links) {
+                    resource.update(profile.copy(socialAccounts = links))
+                    cache.changes(account).publish(DataDomain.Profile)
+                }
+            }
+            return links.map { it.url }
+        }
+
+        suspend fun changeSocialLink(url: String, remove: Boolean) {
+            val body = buildJsonObject { putJsonArray("account_urls") { add(url) } }
+            if (remove) api.removeSocialAccount(authorization(), body)
+            else api.addSocialAccount(authorization(), body)
+            synchronized(tokenStore.responseCacheSession.lock) {
+                tokenStore.requireSession(account, generation)
+                resource(account).invalidate()
+            }
+        }
+
+        suspend fun save(original: EditableProfile, draft: EditableProfile): EditableProfile {
+            require(original.login.equals(account, true))
+            val changes = draft.changesFrom(original)
+            require(changes.isNotEmpty())
+            val result = api.updateProfile(authorization(), changes)
+            synchronized(tokenStore.responseCacheSession.lock) {
+                tokenStore.requireSession(account, generation)
+                check(result.login.equals(account, true))
+                val resource = resource(account)
+                val current = resource.cached
+                if (current != null) {
+                    resource.update(
+                        current.copy(
+                            name = result.name,
+                            bio = result.bio,
+                            company = result.company,
+                            location = result.location,
+                            websiteUrl = result.blog,
+                            email = result.email,
+                            twitterUsername = result.twitter,
+                            isHireable = result.hireable == true,
+                        ),
+                    )
+                } else refresh(account, force = true)
+                cache.changes(account).publish(DataDomain.Profile)
+            }
+            return result
+        }
+    }
+
+    fun editor(): Editor =
+        synchronized(tokenStore.responseCacheSession.lock) {
+            Editor(account, tokenStore.responseCacheSession.generation)
+        }
+
     fun followingResource(account: String, login: String): CachedResource<Boolean> =
         cache.resource(
             account = account,
@@ -63,10 +159,6 @@ class ProfileRepository(
             serializer = Boolean.serializer(),
             tags = setOf(relationshipCacheTag(login)),
         )
-
-    fun relationshipChanged(account: String) {
-        cache.changes(account).publish(DataDomain.Relationships, DataDomain.Profile)
-    }
 
     suspend fun updateStatus(
         account: String,
@@ -139,9 +231,6 @@ class ProfileRepository(
         return nodes.mapNotNull { it.toOrganizationOrNull() }
     }
 
-    suspend fun loadUser(login: String, nodeId: String? = null): ProfileDto =
-        loadProfile(account, login, nodeId)
-
     suspend fun loadUserForAccount(
         expected: String,
         login: String,
@@ -165,13 +254,8 @@ class ProfileRepository(
         checkAccount(expected)
         val queries =
             listOf(
-                userProfileQuery(includePrivateFields = true, byNode = nodeId != null),
-                userProfileQuery(includePrivateFields = false, byNode = nodeId != null),
-                userProfileQuery(
-                    includePrivateFields = false,
-                    includeReadme = false,
-                    byNode = nodeId != null,
-                ),
+                userProfileQuery(byNode = nodeId != null),
+                userProfileQuery(includeReadme = false, byNode = nodeId != null),
             )
         var unavailable = false
         for (query in queries) {
@@ -187,7 +271,7 @@ class ProfileRepository(
                 )
             checkAccount(expected)
             val data = response.data as? JsonObject
-            // 扩展字段校验失败使 user 不可用时降级；可用的部分响应仍保留。
+            // README 字段校验失败使 user 不可用时降级；可用的部分响应仍保留。
             if (data?.get("user") !is JsonObject) {
                 val missingUser =
                     response.errors.any {
@@ -305,12 +389,13 @@ internal fun ProfileQueryUser.toProfile(): ProfileDto {
         login = login.orEmpty(),
         name = name,
         avatarUrl = avatarUrl,
-        pronouns = pronouns,
         bio = bio,
         company = company,
         location = location,
         websiteUrl = websiteUrl,
         email = if (isOrganization) organizationEmail else userEmail,
+        twitterUsername = twitterUsername,
+        isHireable = isHireable,
         status =
             status?.let {
                 ProfileStatusDto(
@@ -323,14 +408,6 @@ internal fun ProfileQueryUser.toProfile(): ProfileDto {
         socialAccounts =
             socialAccounts?.nodes.orEmpty().mapNotNull { node ->
                 node.url?.takeIf { it.isNotBlank() }?.let(::ProfileSocialAccountDto)
-            },
-        badges =
-            achievements?.nodes.orEmpty().mapNotNull { node ->
-                val imageUrl = node.tier?.badgeImageUrl ?: return@mapNotNull null
-                ProfileBadgeDto(
-                    name = node.achievable?.name ?: node.achievable?.slug.orEmpty(),
-                    imageUrl = imageUrl,
-                )
             },
         followers = followers?.totalCount ?: 0,
         following = following?.totalCount ?: 0,
@@ -358,16 +435,16 @@ internal data class ProfileQueryUser(
     val login: String? = null,
     val name: String? = null,
     val avatarUrl: String? = null,
-    val pronouns: String? = null,
     val bio: String? = null,
     val company: String? = null,
     val location: String? = null,
     val websiteUrl: String? = null,
     @SerialName("userEmail") val userEmail: String? = null,
     @SerialName("organizationEmail") val organizationEmail: String? = null,
+    val twitterUsername: String? = null,
+    val isHireable: Boolean = false,
     val status: ProfileQueryStatus? = null,
     val socialAccounts: ProfileQuerySocialAccounts? = null,
-    val achievements: ProfileQueryAchievements? = null,
     val followers: ProfileQueryTotalCount? = null,
     val following: ProfileQueryTotalCount? = null,
     val viewerIsFollowing: Boolean? = null,
@@ -408,20 +485,6 @@ private data class ProfileQueryOrganizations(val nodes: List<ProfileQueryOrganiz
 internal data class ProfileQuerySocialAccounts(val nodes: List<ProfileQuerySocialAccount>? = null)
 
 @Serializable internal data class ProfileQuerySocialAccount(val url: String? = null)
-
-@Serializable
-internal data class ProfileQueryAchievements(val nodes: List<ProfileQueryAchievement>? = null)
-
-@Serializable
-internal data class ProfileQueryAchievement(
-    val achievable: ProfileQueryAchievable? = null,
-    val tier: ProfileQueryAchievementTier? = null,
-)
-
-@Serializable
-internal data class ProfileQueryAchievable(val name: String? = null, val slug: String? = null)
-
-@Serializable internal data class ProfileQueryAchievementTier(val badgeImageUrl: String? = null)
 
 @Serializable internal data class ProfileQueryTotalCount(val totalCount: Int? = null)
 
@@ -464,7 +527,6 @@ private val UserReadmeQuery =
         .trimIndent()
 
 private fun userProfileQuery(
-    includePrivateFields: Boolean,
     includeReadme: Boolean = true,
     byNode: Boolean = false,
 ): String =
@@ -477,18 +539,18 @@ private fun userProfileQuery(
           login
           name
           avatarUrl
-          pronouns
           bio
           company
           location
           websiteUrl
           userEmail: email
+          twitterUsername
+          isHireable
           status {
             emoji
             message
             indicatesLimitedAvailability
             expiresAt
-            organization { id login name avatarUrl __typename }
             __typename
           }
           socialAccounts(first: 4) {
@@ -501,7 +563,6 @@ private fun userProfileQuery(
           starredRepositories { totalCount }
           organizations { totalCount }
           isDeveloperProgramMember
-          ${if (includePrivateFields) ExtendedProfileFields else ""}
           ${if (includeReadme) "showProfileReadme profileReadme { contentHTML path __typename }" else ""}
           __typename
         }
@@ -516,19 +577,6 @@ private fun userProfileQuery(
           organizationEmail: email
           repositories { totalCount }
         }
-      }
-    }
-    """
-        .trimIndent()
-
-private val ExtendedProfileFields =
-    """
-    achievements(first: 10) {
-      nodes {
-        id
-        achievable { name slug __typename }
-        tier(number: 1) { id badgeImageUrl __typename }
-        __typename
       }
     }
     """

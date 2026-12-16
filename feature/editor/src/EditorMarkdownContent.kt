@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -33,7 +36,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -43,15 +45,18 @@ import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.yumeyucca.lucide.Eye
 import io.github.yumeyucca.lucide.Lucide
+import io.github.yumeyucca.lucide.PanelBottom
 import io.github.yumeyucca.lucide.Pencil
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AnimatedIcon
 import moe.yumeyuka.yumehub.ui.component.EditorDock
 import moe.yumeyuka.yumehub.ui.component.EditorDockActionSize
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
 import moe.yumeyuka.yumehub.ui.component.LocalEditorFocusReady
 import moe.yumeyuka.yumehub.ui.component.MarkdownEditAction
 import moe.yumeyuka.yumehub.ui.component.MarkdownEditorState
@@ -81,6 +86,40 @@ internal fun EditorMarkdownContent(
     val markdownStrings = LocalAppStrings.current.Markdown
     var preview by
         rememberSaveable(session.id, session.pageUrl) { mutableStateOf(session.previewOnOpen) }
+    var live by remember(session, session.pageUrl, session.editable) { mutableStateOf(false) }
+    var confirmLive by
+        remember(session, session.pageUrl, session.editable) { mutableStateOf(false) }
+    var liveText by remember(session, session.pageUrl) { mutableStateOf("") }
+    val split =
+        live && session.editable && !preview && fileReadStatus == null && !session.closeRequested
+    LaunchedEffect(split, session.source) {
+        if (split) {
+            delay(800)
+            liveText = session.source
+        }
+    }
+    if (confirmLive) {
+        AlertDialog(
+            onDismissRequest = { confirmLive = false },
+            title = { Text(markdownStrings.LivePreview) },
+            text = { Text(markdownStrings.LiveNotice) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLive = false
+                        liveText = session.source
+                        preview = false
+                        live = true
+                    },
+                ) {
+                    Text(commonStrings.Confirm)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLive = false }) { Text(commonStrings.Cancel) }
+            },
+        )
+    }
     var previousEditable by remember(session) { mutableStateOf(session.editable) }
     val focusRequester = remember(session) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -105,12 +144,29 @@ internal fun EditorMarkdownContent(
             keyboard?.show()
         }
     }
-    val applyFormatting: (MarkdownEditAction) -> Unit = { action ->
-        if (enabled && !preview) {
-            state.apply(action)
-            session.changeSource(state.value.text)
+    val applyFormatting: (MarkdownEditAction) -> Unit =
+        remember(enabled, preview, state, session) {
+            { action ->
+                if (enabled && !preview) {
+                    state.apply(action)
+                    session.changeSource(state.value.text)
+                }
+            }
         }
-    }
+    val onOpenPreviewLink: (String) -> Boolean =
+        remember(host, session) {
+            { url -> !host.navigationEnabled || session.openMarkdownLink(url, host.onOpenEditor) }
+        }
+    val baseBodyStyle = GlasmioTheme.textStyles.body
+    val editorTextStyle =
+        remember(baseBodyStyle, colors.content) {
+            baseBodyStyle.copy(
+                color = colors.content,
+                fontFamily = EditorFontFamily,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+            )
+        }
 
     val dockBackdrop = rememberLayerBackdrop()
     val imeInsets = WindowInsets.ime
@@ -119,13 +175,24 @@ internal fun EditorMarkdownContent(
     // 外层统一消费键盘和导航栏 inset；间距不随可见性切换，避免收起末段跳变。
     val dockBottomPadding = 12.dp
     val dockClearance = dockHeight + dockBottomPadding + 16.dp
+    val topInsetPadding = contentInsets.calculateTopPadding()
+    val sharedContentPadding =
+        remember(topInsetPadding, dockClearance) {
+            PaddingValues(
+                start = editorContentHorizontalPadding,
+                end = editorContentHorizontalPadding,
+                top = topInsetPadding + 16.dp,
+                bottom = dockClearance,
+            )
+        }
     Box(modifier) {
-        // 顶栏与底栏仅采样原生编辑器和背景；WebView 是两个采样层之外的兄弟节点。
+        // 顶栏与底栏仅采样原生编辑器和背景；预览正文是两个采样层之外的兄弟节点。
         EditorFileReadContent(
             status = fileReadStatus,
             showEditor = !preview,
             modifier =
-                Modifier.matchParentSize()
+                (if (split) Modifier.fillMaxWidth().fillMaxHeight(.5f)
+                    else Modifier.matchParentSize())
                     .then(LocalEditorBackdropSource.current)
                     .glassBackdropSource(dockBackdrop)
                     .trackBackdropPosition(dockBackdrop)
@@ -150,31 +217,27 @@ internal fun EditorMarkdownContent(
                         .then(selectionMenu),
                 enabled = !session.submitting,
                 readOnly = !session.editable || session.closeRequested || preview,
-                textStyle =
-                    GlasmioTheme.textStyles.body.copy(
-                        color = GlasmioTheme.colors.content,
-                        fontFamily = EditorFontFamily,
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                    ),
+                textStyle = editorTextStyle,
                 singleLine = false,
                 maxLines = Int.MAX_VALUE,
-                topViewportInset = contentInsets.calculateTopPadding(),
-                bottomViewportInset = dockClearance,
+                topViewportInset = topInsetPadding,
+                bottomViewportInset = if (split) 0.dp else dockClearance,
                 contentPadding =
-                    PaddingValues(
-                        start = editorContentHorizontalPadding,
-                        end = editorContentHorizontalPadding,
-                        top = contentInsets.calculateTopPadding() + 16.dp,
-                        bottom = dockClearance,
-                    ),
+                    if (split)
+                        PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = topInsetPadding + 16.dp,
+                            bottom = 8.dp,
+                        )
+                    else sharedContentPadding,
             )
         }
         if (fileReady) {
-            val source = session.source
-            val html = session.readHtml
+            val source = if (split) liveText else session.source
+            val html = if (split) null else session.readHtml
             val empty = remember(source, html) { source.isBlank() && html.isNullOrBlank() }
-            val previewVisible = preview && !empty
+            val previewVisible = (preview || split) && !empty
             val pageUrl = session.pageUrl
             key(pageUrl) {
                 // MarkdownPreview mounts only on first display, then stays behind the editor.
@@ -183,43 +246,54 @@ internal fun EditorMarkdownContent(
                     html = html,
                     visible = previewVisible,
                     modifier =
-                        Modifier.matchParentSize().zIndex(if (previewVisible) 1f else -1f).layout {
-                            measurable,
-                            constraints ->
-                            // 外层按键盘逐帧收缩；预览按无键盘高度固定测量，避免收起键盘时逐帧
-                            // resize WebView 产生空白帧。超出部分位于键盘区域之下。
-                            val keyboardHeight =
-                                (imeInsets.getBottom(this) - navigationInsets.getBottom(this))
-                                    .coerceAtLeast(0)
-                            val height = constraints.maxHeight + keyboardHeight
-                            val placeable =
-                                measurable.measure(
-                                    constraints.copy(minHeight = height, maxHeight = height),
-                                )
-                            layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.place(0, 0)
-                            }
-                        },
+                        if (split && previewVisible)
+                            Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .fillMaxHeight(.5f)
+                                .zIndex(1f)
+                                .padding(top = 1.dp)
+                        else
+                            Modifier.matchParentSize()
+                                .zIndex(if (previewVisible) 1f else -1f)
+                                .layout { measurable, constraints ->
+                                    // 外层按键盘逐帧收缩；预览按无键盘高度固定测量，避免收起键盘时逐帧
+                                    // resize 预览正文产生空白帧。超出部分位于键盘区域之下。
+                                    val keyboardHeight =
+                                        (imeInsets.getBottom(this) -
+                                                navigationInsets.getBottom(this))
+                                            .coerceAtLeast(0)
+                                    val height = constraints.maxHeight + keyboardHeight
+                                    val placeable =
+                                        measurable.measure(
+                                            constraints.copy(
+                                                minHeight = height,
+                                                maxHeight = height,
+                                            ),
+                                        )
+                                    layout(constraints.maxWidth, constraints.maxHeight) {
+                                        placeable.place(0, 0)
+                                    }
+                                },
                     pageUrl = pageUrl,
                     repositoryRootUrl = session.repositoryRootUrl,
                     scrollToAnchor = session.scrollToAnchor,
-                    onOpenLink = { url ->
-                        !host.navigationEnabled || session.openMarkdownLink(url, host.onOpenEditor)
-                    },
+                    onOpenLink = onOpenPreviewLink,
                     contentPadding =
-                        PaddingValues(
-                            start = editorContentHorizontalPadding,
-                            end = editorContentHorizontalPadding,
-                            top = contentInsets.calculateTopPadding() + 16.dp,
-                            bottom = dockClearance,
-                        ),
+                        if (split)
+                            PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = dockClearance,
+                            )
+                        else sharedContentPadding,
                 )
             }
             if (preview && empty) {
-                GlasmioListRow(
+                EmptyState(
+                    scene = EmptyScene.Inbox,
                     title = LocalAppStrings.current.Repository.ContentEmpty,
                     modifier = Modifier.padding(top = contentInsets.calculateTopPadding()),
-                    systemName = null,
                 )
             }
         }
@@ -240,9 +314,10 @@ internal fun EditorMarkdownContent(
                 EditorDock(height = dockHeight) {
                     GlasmioIconButton(
                         onClick = {
+                            live = false
                             val nextPreview = !preview
                             if (nextPreview && editorFocused) {
-                                // 先释放输入焦点，再组合预览 WebView，避免 IME/选区同帧跳变。
+                                // 先释放输入焦点，再组合预览正文，避免 IME/选区同帧跳变。
                                 focusManager.clearFocus(force = true)
                                 keyboard?.hide()
                             }
@@ -268,29 +343,33 @@ internal fun EditorMarkdownContent(
                         )
                     }
                 }
+                if (session.editable)
+                    EditorDock(height = dockHeight) {
+                        GlasmioIconButton(
+                            onClick = { if (split) live = false else confirmLive = true },
+                            enabled = enabled,
+                            sampleBackdrop = false,
+                            size = dockHeight,
+                            navigationSurfaceColor =
+                                if (split) colors.container else Color.Transparent,
+                        ) {
+                            AnimatedIcon(
+                                imageVector = Lucide.PanelBottom,
+                                contentDescription =
+                                    if (split) markdownStrings.ExitLive
+                                    else markdownStrings.LivePreview,
+                                size = 20.dp,
+                                tint = colors.content,
+                            )
+                        }
+                    }
                 EditorDock(modifier = Modifier.weight(1f), height = dockHeight) {
                     MarkdownEditorToolbar(
                         hasSelection = !state.value.selection.collapsed,
                         enabled = enabled && !preview,
                         onAction = applyFormatting,
-                        onCode = { applyFormatting(MarkdownEditAction.CodeBlock) },
                         modifier = Modifier.fillMaxHeight(),
                         actionSize = dockHeight,
-                        onEmoji = { emoji ->
-                            if (enabled && !preview) {
-                                val value = state.value
-                                val start = value.selection.min
-                                val end = value.selection.max
-                                state.edit(
-                                    value.copy(
-                                        text = value.text.replaceRange(start, end, emoji),
-                                        selection = TextRange(start + emoji.length),
-                                        composition = null,
-                                    ),
-                                )
-                                session.changeSource(state.value.text)
-                            }
-                        },
                     )
                 }
             }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -15,29 +16,35 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.*
-import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import io.github.yumeyucca.lucide.*
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import kotlinx.coroutines.launch
 import moe.yumeyuka.yumehub.data.api.dto.*
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.UserAvatar
+import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import moe.yumeyuka.yumehub.ui.component.AppIcon
-import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
+import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.LazyGroupedRow
 import moe.yumeyuka.yumehub.ui.component.ListSection
-import moe.yumeyuka.yumehub.ui.component.placeholders.TextLinePlaceholder
 import moe.yumeyuka.yumehub.ui.component.MutationAcknowledgementDialog
+import moe.yumeyuka.yumehub.ui.component.SearchSelectionSheet
+import moe.yumeyuka.yumehub.ui.component.UserAvatar
+import moe.yumeyuka.yumehub.ui.component.placeholders.TextLinePlaceholder
 import moe.yumeyuka.yumehub.ui.theme.WorkColors
+
+private val IsoDatePattern = Regex("""\d{4}-\d{2}-\d{2}""")
 
 @Composable
 internal fun IssueMetadataSheet(
     visible: Boolean,
-    state: IssueMetadataState,
     editor: IssueMetadataEditor,
 ) {
+    val state by editor.state.collectAsStateWithLifecycle()
     val panel = state.panel
     val all = LocalAppStrings.current
     val strings = all.WorkDetail
@@ -45,6 +52,15 @@ internal fun IssueMetadataSheet(
     val fields = state.fields
     var query by remember(panel) { mutableStateOf("") }
     var selected by remember(choices) { mutableStateOf(choices?.selected.orEmpty()) }
+    val selectedIds = remember(selected) { selected.mapTo(HashSet(selected.size)) { it.id } }
+    val initialSelectedIds =
+        remember(choices?.selected) {
+            choices?.selected?.mapTo(HashSet(choices.selected.size)) { it.id }.orEmpty()
+        }
+    val matchingChoices =
+        remember(choices?.options, query) {
+            choices?.options?.filter { it.title.matchesIssueQuery(it.subtitle, query) }.orEmpty()
+        }
     var editing by remember(panel) { mutableStateOf<IssueField?>(null) }
     var acknowledgeVisible by remember(panel) { mutableStateOf(false) }
     val field = editing?.takeIf { candidate -> fields?.fields?.any { it == candidate } == true }
@@ -70,7 +86,7 @@ internal fun IssueMetadataSheet(
                 !state.uncertain &&
                 !state.conflict &&
                 choices != null &&
-                selected.toSet() != choices.selected.toSet(),
+                selectedIds != initialSelectedIds,
         loading = state.loading && choices == null && fields == null,
         loadingPlaceholder = {
             GlasmioGroupedList {
@@ -94,11 +110,21 @@ internal fun IssueMetadataSheet(
         }
         if (choices != null) {
             val isType = panel == IssueMetadataPanel.Type
-            val matches = choices.options.filter { it.title.matchesIssueQuery(it.subtitle, query) }
-            item("choices") {
-                GlasmioGroupedList {
-                    matches.forEachIndexed { index, choice ->
-                        val checked = selected.any { it.id == choice.id }
+            if (matchingChoices.isEmpty()) {
+                item("choices-empty") {
+                    EmptyState(
+                        scene = if (query.isBlank()) EmptyScene.Inbox else EmptyScene.Search,
+                        title = strings.NoPropertyOptions,
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    matchingChoices,
+                    key = { _, choice -> choice.id },
+                    contentType = { _, _ -> "issue_choice" },
+                ) { index, choice ->
+                    val checked = choice.id in selectedIds
+                    LazyGroupedRow(index = index, count = matchingChoices.size) {
                         IssueChoiceRow(
                             choice.title,
                             choice.subtitle,
@@ -133,9 +159,6 @@ internal fun IssueMetadataSheet(
                                     }
                                 } else null,
                         )
-                    }
-                    if (matches.isEmpty()) {
-                        GlasmioListRow(title = strings.NoPropertyOptions, showDisclosure = false)
                     }
                 }
             }
@@ -205,12 +228,10 @@ private fun LazyListScope.issueFieldRows(
     }
     if (current.isEmpty() && available.isEmpty()) {
         item("empty") {
-            GlasmioGroupedList {
-                GlasmioListRow(
-                    title = LocalAppStrings.current.WorkDetail.NoPropertyOptions,
-                    showDisclosure = false,
-                )
-            }
+            EmptyState(
+                scene = EmptyScene.Inbox,
+                title = LocalAppStrings.current.WorkDetail.NoPropertyOptions,
+            )
         }
     }
 }
@@ -263,7 +284,7 @@ private fun IssueFieldValueSheet(
             IssueFieldKind.Date ->
                 text
                     .trim()
-                    .takeIf { it.isNotEmpty() }
+                    .takeIf { IsoDatePattern.matches(it) }
                     ?.let {
                         try {
                             IssueFieldValue.Date(LocalDate.parse(it).toString())
@@ -324,84 +345,90 @@ private fun IssueFieldValueSheet(
         },
     ) {
         Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(scroll)
-                .padding(12.dp),
+            Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.conflict || state.saveFailed || state.uncertain) {
                 IssueMetadataError(state, onReload, onAcknowledge)
             }
-            GlasmioGroupedList {
-                if (!editable) {
+            if (editable && isChoice && field.options.isEmpty()) {
+                GlasmioGroupedList {
                     GlasmioListRow(
-                        title =
-                            field.value?.let { field.displayValue(it) }
-                                ?: strings.NoIssueFieldValue,
-                        subtitle = field.description,
+                        title = strings.NoPropertyOptions,
                         showDisclosure = false,
+                        showTopSeparator = false,
                     )
-                } else if (isChoice) {
-                    field.options.forEachIndexed { index, option ->
-                        val checked = option.id in options
-                        IssueChoiceRow(
-                            option.title,
-                            option.subtitle,
-                            checked,
-                            index > 0,
-                            leading = {
-                                AppIcon(
-                                    Lucide.CircleDot,
-                                    contentDescription = null,
-                                    size = 20.dp,
-                                    tint = issueOptionColor(option.color),
-                                )
-                            },
-                            onClick =
-                                if (canEdit) {
-                                    {
-                                        options =
-                                            when {
-                                                checked -> options - option.id
-                                                field.kind == IssueFieldKind.SingleSelect ->
-                                                    setOf(option.id)
-                                                else -> options + option.id
-                                            }
-                                    }
-                                } else null,
-                        )
-                    }
-                    if (field.options.isEmpty()) {
-                        GlasmioListRow(title = strings.NoPropertyOptions, showDisclosure = false)
-                    }
-                } else {
-                    GlasmioTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        placeholder =
-                            if (field.kind == IssueFieldKind.Date) strings.IssueFieldDateFormat
-                            else field.name,
-                        enabled = canEdit,
-                        keyboardOptions =
-                            KeyboardOptions(
-                                keyboardType =
-                                    if (field.kind == IssueFieldKind.Number) KeyboardType.Decimal
-                                    else KeyboardType.Text,
-                            ),
-                    )
-                    if (!valid && field.kind == IssueFieldKind.Number) {
+                }
+            } else {
+                GlasmioGroupedList {
+                    if (!editable) {
                         GlasmioListRow(
-                            title = strings.IssueFieldNumberFormat,
+                            title =
+                                field.value?.let { field.displayValue(it) }
+                                    ?: strings.NoIssueFieldValue,
+                            subtitle = field.description,
                             showDisclosure = false,
                         )
-                    }
-                    if (text.isNotEmpty()) {
-                        GlasmioListRow(
-                            title = strings.ClearIssueFieldValue,
-                            showTopSeparator = true,
-                            showDisclosure = false,
-                            onClick = if (canEdit) ({ text = "" }) else null,
+                    } else if (isChoice) {
+                        field.options.forEachIndexed { index, option ->
+                            val checked = option.id in options
+                            IssueChoiceRow(
+                                option.title,
+                                option.subtitle,
+                                checked,
+                                index > 0,
+                                leading = {
+                                    AppIcon(
+                                        Lucide.CircleDot,
+                                        contentDescription = null,
+                                        size = 20.dp,
+                                        tint = issueOptionColor(option.color),
+                                    )
+                                },
+                                onClick =
+                                    if (canEdit) {
+                                        {
+                                            options =
+                                                when {
+                                                    checked -> options - option.id
+                                                    field.kind == IssueFieldKind.SingleSelect ->
+                                                        setOf(option.id)
+                                                    else -> options + option.id
+                                                }
+                                        }
+                                    } else null,
+                            )
+                        }
+                    } else {
+                        GlasmioTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            placeholder =
+                                if (field.kind == IssueFieldKind.Date) strings.IssueFieldDateFormat
+                                else field.name,
+                            enabled = canEdit,
+                            keyboardOptions =
+                                KeyboardOptions(
+                                    keyboardType =
+                                        if (field.kind == IssueFieldKind.Number)
+                                            KeyboardType.Decimal
+                                        else KeyboardType.Text,
+                                ),
                         )
+                        if (!valid && field.kind == IssueFieldKind.Number) {
+                            GlasmioListRow(
+                                title = strings.IssueFieldNumberFormat,
+                                showDisclosure = false,
+                            )
+                        }
+                        if (text.isNotEmpty()) {
+                            GlasmioListRow(
+                                title = strings.ClearIssueFieldValue,
+                                showTopSeparator = true,
+                                showDisclosure = false,
+                                onClick = if (canEdit) ({ text = "" }) else null,
+                            )
+                        }
                     }
                 }
             }

@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,12 +34,13 @@ import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.yumeyucca.lucide.*
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.api.dto.RepositoryDto
 import moe.yumeyuka.yumehub.data.cache.WritePhase
-import moe.yumeyuka.yumehub.locale.RepositoryStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.EntryIcon
+import moe.yumeyuka.yumehub.locale.RepositoryStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.EntryIcon
 import moe.yumeyuka.yumehub.ui.component.placeholders.CardSizeSpec
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.TextPlaceholder
@@ -101,7 +103,7 @@ internal fun RepositoryHeaderCard(
     // 链接优先取仓库设置里的网站地址，未填写时回落到仓库自身的 GitHub 地址。
     val link =
         overview?.homepage?.takeIf(String::isNotBlank)
-            ?: repository.fullName?.takeIf(String::isNotBlank)?.let { "https://github.com/$it" }
+            ?: repository.fullName?.takeIf(String::isNotBlank)?.let { "$GithubWebOrigin/$it" }
     // 计数缺失时保持未知，不补 0；胶囊内先放同字号的占位块。
     val stars = overview?.stars ?: repository.stargazersCount
     val forks = overview?.forks ?: repository.forksCount
@@ -159,17 +161,14 @@ private fun RepositoryMetadataBar(
     ) {
         val density = LocalDensity.current
         val textMeasurer = rememberTextMeasurer()
-        val labelStyle = GlasmioTheme.textStyles.footnote.copy(fontWeight = FontWeight.Bold)
-        val linkHost = link?.let(::metadataHost)
+        val baseFootnote = GlasmioTheme.textStyles.footnote
+        val labelStyle = remember(baseFootnote) { baseFootnote.copy(fontWeight = FontWeight.Bold) }
+        val linkHost = remember(link) { link?.let(::metadataHost) }
         // 与 GlasmioButton Medium 的内部间距保持一致，用来估算胶囊实际占用宽度。
         val pillHorizontalPadding = 12.dp
         val iconSize = 14.dp
         val iconTextGap = 4.dp
         val pillGap = 8.dp
-        fun textWidth(text: String): Dp =
-            with(density) { textMeasurer.measure(text, labelStyle, maxLines = 1).size.width.toDp() }
-        fun pillWidth(text: String, iconCount: Int = 1): Dp =
-            pillHorizontalPadding * 2 + (iconSize + iconTextGap) * iconCount + textWidth(text)
         // 未知计数按两位数字预留宽度，数字到达后胶囊宽度不变。
         val unknownDigits = "00"
         val starValue = stars?.toString()
@@ -179,16 +178,55 @@ private fun RepositoryMetadataBar(
         val gapCount = if (linkHost != null) 2 else 1
         // 链接优先：完整保留域名后仍放得下带文字的统计胶囊才显示文字，否则只留数字。
         val showLabels =
-            (linkHost?.let { pillWidth(it) } ?: 0.dp) +
-                pillGap * gapCount +
-                pillWidth(starLabel ?: "$unknownDigits ${strings.Stars}") +
-                pillWidth(forkLabel ?: "$unknownDigits ${strings.Forks}") <= maxWidth
+            remember(
+                linkHost,
+                starLabel,
+                forkLabel,
+                strings.Stars,
+                strings.Forks,
+                maxWidth,
+                density,
+                labelStyle,
+                textMeasurer,
+            ) {
+                fun measurePill(text: String): Dp =
+                    pillHorizontalPadding * 2 +
+                        iconSize +
+                        iconTextGap +
+                        with(density) {
+                            textMeasurer.measure(text, labelStyle, maxLines = 1).size.width.toDp()
+                        }
+                (linkHost?.let(::measurePill) ?: 0.dp) +
+                    pillGap * gapCount +
+                    measurePill(starLabel ?: "$unknownDigits ${strings.Stars}") +
+                    measurePill(forkLabel ?: "$unknownDigits ${strings.Forks}") <= maxWidth
+            }
         val starDisplay = if (showLabels) starLabel else starValue
         val forkDisplay = if (showLabels) forkLabel else forkValue
+        val starPlaceholderText =
+            if (showLabels) "$unknownDigits ${strings.Stars}" else unknownDigits
+        val forkPlaceholderText =
+            if (showLabels) "$unknownDigits ${strings.Forks}" else unknownDigits
         val starPlaceholderWidth =
-            textWidth(if (showLabels) "$unknownDigits ${strings.Stars}" else unknownDigits)
+            remember(starPlaceholderText, density, labelStyle, textMeasurer) {
+                with(density) {
+                    textMeasurer
+                        .measure(starPlaceholderText, labelStyle, maxLines = 1)
+                        .size
+                        .width
+                        .toDp()
+                }
+            }
         val forkPlaceholderWidth =
-            textWidth(if (showLabels) "$unknownDigits ${strings.Forks}" else unknownDigits)
+            remember(forkPlaceholderText, density, labelStyle, textMeasurer) {
+                with(density) {
+                    textMeasurer
+                        .measure(forkPlaceholderText, labelStyle, maxLines = 1)
+                        .size
+                        .width
+                        .toDp()
+                }
+            }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -287,7 +325,7 @@ internal fun RepositoryEntryCard(
                 overview.license != null)
     val open = moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler()
     fun openActivity(path: String) {
-        repository.fullName?.let { open("https://github.com/$it/$path") }
+        repository.fullName?.let { open("$GithubWebOrigin/$it/$path") }
     }
     var expanded by rememberSaveable(repository.fullName) { mutableStateOf(false) }
     val animate = LocalCardMotionEnabled.current

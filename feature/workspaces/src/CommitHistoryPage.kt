@@ -15,6 +15,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.yumeyucca.lucide.FolderGit2
 import io.github.yumeyucca.lucide.Lucide
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
@@ -48,7 +49,6 @@ fun CommitHistoryPage(owner: String, name: String, ref: String) {
         refreshOnFirstActivation = false,
         onRefresh = viewModel::refresh,
     )
-    val branches by viewModel.branches.uiState.collectAsStateWithLifecycle()
     val host = requireNotNull(LocalAppPageHost.current)
     val open = moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler()
     val branchName = state.ref.removePrefix("refs/heads/")
@@ -103,17 +103,14 @@ fun CommitHistoryPage(owner: String, name: String, ref: String) {
             onRetry = { if (host.navigationEnabled) viewModel.retry() },
             onLoadMore = viewModel::loadMore,
         ) { oid ->
-            if (host.navigationEnabled) open("https://github.com/$owner/$name/commit/$oid")
+            if (host.navigationEnabled) open("$GithubWebOrigin/$owner/$name/commit/$oid")
         }
     }
     WorkspaceBranchSheet(
         visible = branchPickerVisible,
-        branches = branches,
+        branches = viewModel.branches,
         selectedBranch = state.ref,
         onDismiss = { branchPickerVisible = false },
-        onRetry = viewModel.branches::retry,
-        onLoadMore = viewModel.branches::loadMore,
-        onQueryChange = viewModel.branches::search,
         onSelect = { branch ->
             if (host.navigationEnabled) viewModel.switchBranch(branch)
             branchPickerVisible = false

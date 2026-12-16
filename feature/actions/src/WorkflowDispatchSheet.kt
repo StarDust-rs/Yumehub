@@ -3,9 +3,11 @@ package moe.yumeyuka.yumehub.feature.actions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.*
 import moe.yumeyuka.yumehub.ui.component.AppBottomSheet
 import io.github.yumeyucca.lucide.*
@@ -15,6 +17,7 @@ import moe.yumeyuka.yumehub.data.repository.WorkflowOption
 import moe.yumeyuka.yumehub.data.repository.WorkflowRepository
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
+import moe.yumeyuka.yumehub.ui.component.ReadFailureRow
 import moe.yumeyuka.yumehub.ui.component.ListSection
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
@@ -129,9 +132,15 @@ internal fun WorkflowDispatchSheet(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when {
-                        failed ->
-                            GlasmioListRow(title = strings.Activity.LoadFailed, detail = strings.Common.Retry, onClick = { retry++ })
-                        unavailable -> GlasmioListRow(title = strings.Activity.ManualUnavailable)
+                        failed -> ReadFailureRow(strings.Activity.LoadFailed) { retry++ }
+                        unavailable ->
+                            GlasmioGroupedList {
+                                GlasmioListRow(
+                                    title = strings.Activity.ManualUnavailable,
+                                    showDisclosure = false,
+                                    showTopSeparator = false,
+                                )
+                            }
                     }
                     fields.orEmpty().forEach { field ->
                         ListSection(field.key) {

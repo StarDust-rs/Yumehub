@@ -23,6 +23,8 @@ private val bulletMarker = Regex("^[-+*](?:[ \\t]+|$)")
 private val numberMarker = Regex("^[0-9]+[.)](?:[ \\t]+|$)")
 private val headingMarker = Regex("^#{1,6}(?: +|$)")
 private val quotePrefix = Regex("^(?:> ?)*")
+private val inlineCodeFence = Regex("^(`+)([\\s\\S]*?)\\1$")
+private const val LinkPlaceholder = "https://"
 
 fun findMarkdownCodeFence(source: String, selection: TextRange): MarkdownCodeFence? {
     val selected = markdownSelection(source, selection)
@@ -78,29 +80,6 @@ fun findMarkdownCodeFence(source: String, selection: TextRange): MarkdownCodeFen
     return null
 }
 
-fun replaceMarkdownCodeFence(
-    source: String,
-    fence: MarkdownCodeFence,
-    content: String,
-    language: String,
-): TextFieldValue {
-    val selection = markdownSelection(source, TextRange(fence.start.coerceAtLeast(0)))
-    // 按原始位置与完整身份校验，重复正文或过期的编辑弹层不会改到其他块。
-    val current =
-        findMarkdownCodeFence(source, selection) ?: return TextFieldValue(source, selection)
-    if (current != fence) return TextFieldValue(source, selection)
-    if (content == current.content && language == current.language) {
-        return TextFieldValue(source, selection)
-    }
-    val original = source.substring(fence.start, fence.end)
-    val newline = if ("\r\n" in original) "\r\n" else "\n"
-    val character = original.trimStart(' ').first()
-    val block = markdownFenceText(content, language, newline, character)
-    val text = source.replaceRange(fence.start, fence.end, block)
-    val bodyStart = fence.start + block.indexOf(newline) + newline.length
-    return TextFieldValue(text, TextRange(bodyStart, bodyStart + content.length))
-}
-
 internal fun markdownSelection(source: String, range: TextRange): TextRange {
     fun boundary(offset: Int, forward: Boolean): Int {
         val clamped = offset.coerceIn(0, source.length)
@@ -148,7 +127,7 @@ private fun inlineMarkdown(
     val end = value.selection.max
     val body = source.substring(start, end)
     if (code) {
-        val inside = Regex("^(`+)([\\s\\S]*?)\\1$").matchEntire(body)
+        val inside = inlineCodeFence.matchEntire(body)
         if (
             inside != null &&
                 inside.groupValues[2].isNotEmpty() &&
@@ -218,10 +197,10 @@ private fun linkMarkdown(value: TextFieldValue): TextFieldValue {
         if (link.labelStart != start || link.labelEnd != end) return value
         return replaceSelection(value, start - 1, link.end, body)
     }
-    val replacement = "[$body](https://)"
+    val replacement = "[$body]($LinkPlaceholder)"
     val text = value.text.replaceRange(start, end, replacement)
     val urlStart = start + body.length + 3
-    return TextFieldValue(text, TextRange(urlStart, urlStart + "https://".length))
+    return TextFieldValue(text, TextRange(urlStart, urlStart + LinkPlaceholder.length))
 }
 
 private data class InlineLinkRange(val labelStart: Int, val labelEnd: Int, val end: Int)

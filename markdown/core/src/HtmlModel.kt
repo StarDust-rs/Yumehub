@@ -12,6 +12,23 @@ data class HtmlParseOptions(
     val viewerLogin: String? = null,
 )
 
+/** SVG user-space coordinates. */
+data class SvgViewBox(val x: Float, val y: Float, val width: Float, val height: Float)
+
+data class SanitizedSvgDocument(
+    val markup: String,
+    val width: Float?,
+    val height: Float?,
+    val viewBox: SvgViewBox?,
+    /** The poster is normalized for native rendering. An optional timeline plays above it. */
+    val usesStaticSnapshot: Boolean,
+    val motion: SvgMotion? = null,
+    val rectAnimation: SvgRectAnimation? = null,
+    val typing: SvgTyping? = null,
+    val rasterMarkup: String = markup,
+    val timeline: SvgTimeline? = null,
+)
+
 /** 解析器创建的集合均为不可变快照，不保留第三方 DOM。 */
 @ConsistentCopyVisibility
 data class HtmlDocument
@@ -25,13 +42,17 @@ internal constructor(
     /** 与官方锚点行为一致：只解码一次，并兼容 user-content 前缀。 */
     fun resolveAnchor(raw: String): HtmlAnchor? {
         val name = decodeHtmlAnchor(raw.removePrefix("#"))
-        return listOf(
-                name,
-                name.lowercase(),
-                "user-content-$name",
-                "user-content-${name.lowercase()}",
-            )
-            .firstNotNullOfOrNull(anchors::get)
+        anchors[name]?.let {
+            return it
+        }
+        val lower = name.lowercase()
+        if (lower != name) {
+            anchors[lower]?.let {
+                return it
+            }
+        }
+        return anchors["user-content-$name"]
+            ?: if (lower != name) anchors["user-content-$lower"] else null
     }
 }
 
@@ -51,18 +72,72 @@ internal constructor(
     val children: List<HtmlNode>,
     val semantic: HtmlSemantic,
 ) : HtmlNode {
-    fun attr(name: String): String? =
-        attributes[name] ?: attributes.entries.firstOrNull { it.key.equals(name, true) }?.value
+    fun attr(name: String): String? {
+        if (attributes.isEmpty()) return null
+        attributes[name]?.let {
+            return it
+        }
+        for ((key, value) in attributes) {
+            if (key.equals(name, ignoreCase = true)) return value
+        }
+        return null
+    }
 
-    fun hasClass(name: String): Boolean =
-        attr("class")?.splitToSequence(' ', '\t', '\n', '\r', '\u000c')?.any { it == name } == true
+    fun hasClass(name: String): Boolean {
+        val raw = attr("class") ?: return false
+        val targetLen = name.length
+        if (targetLen == 0) return false
+        val len = raw.length
+        var i = 0
+        while (i < len) {
+            while (i < len && raw[i].isHtmlWhitespace()) i++
+            val start = i
+            while (i < len && !raw[i].isHtmlWhitespace()) i++
+            if (i - start == targetLen && raw.regionMatches(start, name, 0, targetLen)) return true
+        }
+        return false
+    }
+
+    /** Keep item identities and ordered-list numbering when virtualizing a large list. */
+    fun listChunks(limit: Int): List<HtmlElement> {
+        require(limit > 0)
+        if ((tag != "ol" && tag != "ul") || children.size <= limit) return listOf(this)
+        val items = children.filterIsInstance<HtmlElement>().filter { it.tag == "li" }
+        if (
+            items.size <= limit ||
+                children.any {
+                    if (it is HtmlText) it.text.isNotBlank() else (it as HtmlElement).tag != "li"
+                }
+        )
+            return listOf(this)
+        val reversed = attr("reversed") != null
+        var next = attr("start")?.toIntOrNull() ?: if (reversed) items.size else 1
+        return items.chunked(limit).mapIndexed { index, chunk ->
+            val attrs = attributes.toMutableMap()
+            if (tag == "ol") {
+                attrs["start"] = next.toString()
+                for (item in chunk) next =
+                    (item.attr("value")?.toIntOrNull() ?: next) + if (reversed) -1 else 1
+            }
+            if (index > 0) {
+                attrs.remove("id")
+                attrs.remove("data-fixture-id")
+            }
+            copy(
+                key = if (index == 0) key else "$key:list:$index",
+                attributes = attrs,
+                children = chunk,
+                semantic = if (index == 0) semantic else semantic.copy(anchorNames = emptyList()),
+            )
+        }
+    }
 
     /** 适用于 code/pre/source；不会按视觉样式折叠空白或插入段落换行。 */
     fun textContent(): String = buildString { appendNodeText(this@HtmlElement) }
-
-    /** 只序列化已清洗的 IR；SVG 属性保持标准大小写，可交给原生 SVG 解码器。 */
-    fun toHtml(): String = buildString { appendNodeHtml(this@HtmlElement) }
 }
+
+private fun Char.isHtmlWhitespace(): Boolean =
+    this == ' ' || this == '\t' || this == '\n' || this == '\r' || this == '\u000c'
 
 private fun StringBuilder.appendNodeText(node: HtmlNode) {
     when (node) {
@@ -70,44 +145,6 @@ private fun StringBuilder.appendNodeText(node: HtmlNode) {
         is HtmlElement -> node.children.forEach(::appendNodeText)
     }
 }
-
-private fun StringBuilder.appendNodeHtml(node: HtmlNode) {
-    when (node) {
-        is HtmlText -> appendEscaped(node.text, attribute = false)
-        is HtmlElement -> {
-            append('<').append(node.tag)
-            if (node.tag == "svg" && node.attr("xmlns") == null) {
-                append(" xmlns=\"http://www.w3.org/2000/svg\"")
-            }
-            if (node.tag == "svg" && node.attr("xmlns:xlink") == null) {
-                append(" xmlns:xlink=\"http://www.w3.org/1999/xlink\"")
-            }
-            node.attributes.forEach { (name, value) ->
-                append(' ').append(name).append("=\"")
-                appendEscaped(value, attribute = true)
-                append('"')
-            }
-            append('>')
-            node.children.forEach(::appendNodeHtml)
-            if (node.tag !in HtmlVoidTags) append("</").append(node.tag).append('>')
-        }
-    }
-}
-
-private fun StringBuilder.appendEscaped(text: String, attribute: Boolean) {
-    text.forEach { character ->
-        when (character) {
-            '&' -> append("&amp;")
-            '<' -> append("&lt;")
-            '>' -> append("&gt;")
-            '"' -> if (attribute) append("&quot;") else append(character)
-            else -> append(character)
-        }
-    }
-}
-
-internal val HtmlVoidTags =
-    setOf("area", "br", "col", "hr", "img", "input", "source", "track", "wbr")
 
 enum class HtmlSemanticKind {
     GENERIC,

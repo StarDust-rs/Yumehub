@@ -197,6 +197,13 @@ jobs:
               *"versionCode='${VERSION_CODE}'"*"versionName='${VERSION_NAME}'"*) ;;
               *) echo "::error::APK version does not match ${VERSION_NAME} (${VERSION_CODE})"; exit 1 ;;
             esac
+            # The APK must declare the same minimum Android version as the version catalog.
+            expected_min="$(sed -n 's/^androidMinSdk = "\([0-9]*\)"/\1/p' gradle/libs.versions.toml)"
+            apk_min="$("${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/aapt2" dump badging "$apk" | sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p")"
+            echo "minSdk: apk=${apk_min} catalog=${expected_min}"
+            if [ -z "${expected_min}" ] || [ "${apk_min}" != "${expected_min}" ]; then
+              echo "::error::APK minSdk (${apk_min}) does not match androidMinSdk (${expected_min})"; exit 1
+            fi
             out_name="Yumehub-${TAG}-arm64-v8a.apk"
             if [ "$count" -gt 1 ]; then
               out_name="Yumehub-${TAG}-arm64-v8a-${count}.apk"

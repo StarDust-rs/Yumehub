@@ -6,7 +6,7 @@ All notable changes to Yumehub are documented here. The format follows
 
 ## [1.0.0]
 
-first public release. yumehub is an unofficial github client for android (arm64-v8a, android 13+).
+first public release. yumehub is an unofficial github client for android (arm64-v8a, android 11+).
 
 ### added
 

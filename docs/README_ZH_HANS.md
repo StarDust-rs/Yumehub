@@ -31,7 +31,7 @@ v1.0.0 是首个公开版本，覆盖下列日常使用功能。与 GitHub Mobil
 ## 安装
 
 从 [Releases](https://github.com/YumeYuka/Yumehub/releases) 下载已签名的 `arm64-v8a` APK，并用
-`SHA256SUMS.txt` 校验。需要 Android 13（API 33）或更高版本。
+`SHA256SUMS.txt` 校验。需要 Android 11（API 30）或更高版本。
 
 ## 构建
 

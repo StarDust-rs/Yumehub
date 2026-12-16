@@ -40,7 +40,7 @@ parity with every GitHub Mobile feature is the long-term goal, not a v1 promise.
 
 Download the signed `arm64-v8a` APK from the
 [Releases](https://github.com/YumeYuka/Yumehub/releases) page and verify it against
-`SHA256SUMS.txt`. Requires Android 13 (API 33) or newer.
+`SHA256SUMS.txt`. Requires Android 11 (API 30) or newer.
 
 ## Build
 

@@ -40,7 +40,7 @@ android {
 
     defaultConfig {
         applicationId = "moe.yumeyuka.yumehub"
-        // Glasmio requires API 33.
+        // Android 11 (API 30). Glasmio gates its API 31+ blur and API 33+ shader effects at runtime.
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = 37
         // The release workflow rewrites these two lines from the git tag (v1 -> 1.0.0 / 10000).

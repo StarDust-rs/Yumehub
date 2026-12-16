@@ -16,14 +16,15 @@ first public release. yumehub is an unofficial github client for android (arm64-
 - issues and pull requests: lists, filters, detail, comments with saved drafts, metadata editing, checks, diffs and commits
 - notifications
 - profiles, followers/following and starred repositories
-- native markdown rendering and a code viewer/editor with text search
+- native markdown rendering with math and mermaid, split preview and offline reading tools
+- code viewer/editor with text search, git blame, line permalinks, jump to line and pinch zoom
+- native profile editing, social links, a yearly contribution calendar and activity stats
 - settings: app language (english, simplified chinese), link handling, download directory, sign out
 - offline-friendly cache with queued writes for pending changes
 
 ### changed
 
 - app version now comes from the release tag (defaults to 1.0.0 for local builds)
-- about screen shows the real app name and current library versions
 
 ### release
 

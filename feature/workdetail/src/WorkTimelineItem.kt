@@ -41,6 +41,7 @@ import moe.yumeyuka.yumehub.locale.WorkDetailStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.AppListRowDefaults
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
+import moe.yumeyuka.yumehub.ui.component.githubCard
 import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
@@ -136,7 +137,7 @@ internal fun WorkActivityCard(
         is WorkTimelineEntry.Comment -> rows()
         is WorkTimelineEntry.Review -> ReadingGroup { rows() }
         else ->
-            GlasmioGroupedList {
+            GlasmioGroupedList(modifier = Modifier.githubCard(), framed = false) {
                 if (
                     first is WorkTimelineEntry.Commit &&
                         entries.size > 1 &&

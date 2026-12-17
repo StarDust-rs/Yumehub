@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +35,7 @@ import io.github.yumeyucca.lucide.Lucide
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.placeholders.AnimatedCardField
 
-private val CommentAvatarSize = 34.dp
+private val CommentAvatarSize = 28.dp
 private val CommentMenuEndPadding = 4.dp
 
 @Composable
@@ -96,53 +97,58 @@ fun CommentAuthorHeader(
     menuEnabled: Boolean = true,
 ) {
     DisableSelection {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(
-                        start = 16.dp,
-                        top = 16.dp,
-                        end = if (menuItems.isEmpty()) 16.dp else CommentMenuEndPadding,
-                        bottom = 8.dp,
-                    ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            UserAvatar(avatarUrl, author, size = CommentAvatarSize)
-            Column(Modifier.weight(1f)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        author ?: LocalAppStrings.current.Workspaces.UnknownAuthor,
-                        modifier = Modifier.weight(1f),
-                        style = GlasmioTheme.textStyles.subheadline,
-                        color = GlasmioTheme.colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    AnimatedCardField(role) {
+        Column {
+            // github.com puts the author in a gray strip above the comment body.
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .background(GlasmioTheme.colors.elevatedBackground)
+                        .padding(
+                            start = 16.dp,
+                            top = 8.dp,
+                            end = if (menuItems.isEmpty()) 16.dp else CommentMenuEndPadding,
+                            bottom = 8.dp,
+                        ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                UserAvatar(avatarUrl, author, size = CommentAvatarSize)
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            author ?: LocalAppStrings.current.Workspaces.UnknownAuthor,
+                            modifier = Modifier.weight(1f),
+                            style = GlasmioTheme.textStyles.subheadline,
+                            color = GlasmioTheme.colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        AnimatedCardField(role) {
+                            Text(
+                                it,
+                                style = GlasmioTheme.textStyles.caption1,
+                                color = GlasmioTheme.colors.secondaryContent,
+                            )
+                        }
+                    }
+                    AnimatedCardField(metadata?.takeIf(String::isNotBlank)) {
                         Text(
                             it,
                             style = GlasmioTheme.textStyles.caption1,
                             color = GlasmioTheme.colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                AnimatedCardField(metadata?.takeIf(String::isNotBlank)) {
-                    Text(
-                        it,
-                        style = GlasmioTheme.textStyles.caption1,
-                        color = GlasmioTheme.colors.secondaryContent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (menuItems.isNotEmpty()) {
+                    CommentMenu(enabled = menuEnabled, items = menuItems)
                 }
             }
-            if (menuItems.isNotEmpty()) {
-                CommentMenu(enabled = menuEnabled, items = menuItems)
-            }
+            GithubDivider()
         }
     }
 }

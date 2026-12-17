@@ -29,7 +29,7 @@ fun ListSection(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SectionHeader(title = title, trailing = trailing)
-        GlasmioGroupedList(content = content)
+        GlasmioGroupedList(modifier = Modifier.githubCard(), framed = false, content = content)
     }
 }
 

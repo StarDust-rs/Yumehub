@@ -1,6 +1,7 @@
 package moe.yumeyuka.yumehub.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,22 +24,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import moe.yumeyuka.yumehub.ui.navigation.readingItem
 import moe.yumeyuka.yumehub.ui.navigation.readingItems
 import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
 
-internal val ReadingGroupShape: Shape = ContinuousRoundedRectangle(26.dp)
+/** github.com draws comment, README and release boxes with 6dp corners and a 1dp border. */
+internal val ReadingGroupShape: Shape = GithubCornerShape
+private val ReadingSliceTopShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+private val ReadingSliceBottomShape = RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp)
 
 /** A receipt belongs to a mounted renderer, not just to data in a cache. */
 internal class ReadingReceipt {
@@ -66,7 +76,7 @@ fun ReadingGroup(
     footerEnabled: Boolean = true,
     footer: @Composable () -> Unit = {},
     onHeaderClick: (() -> Unit)? = null,
-    header: @Composable () -> Unit = {},
+    header: (@Composable () -> Unit)? = null,
     documentKey: Any? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -76,24 +86,35 @@ fun ReadingGroup(
         else null
     val background =
         if (presses?.collectIsPressedAsState()?.value == true) {
-            colors.content.copy(alpha = 0.08f).compositeOver(colors.elevatedBackground)
-        } else colors.elevatedBackground
+            colors.content.copy(alpha = 0.08f).compositeOver(colors.groupedBackground)
+        } else colors.groupedBackground
     GlasmioGroupedList(
-        modifier = modifier.clip(ReadingGroupShape).background(background),
+        modifier =
+            modifier
+                .clip(ReadingGroupShape)
+                .background(background)
+                .border(1.dp, colors.separator, ReadingGroupShape),
         framed = false,
     ) {
-        if (onHeaderClick != null) {
+        if (header != null) {
             Box(
-                Modifier.clickable(
-                    interactionSource = presses,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onHeaderClick,
-                ),
+                Modifier.fillMaxWidth()
+                    .background(colors.elevatedBackground)
+                    .then(
+                        if (onHeaderClick != null) {
+                            Modifier.clickable(
+                                interactionSource = presses,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onHeaderClick,
+                            )
+                        } else Modifier,
+                    ),
             ) {
                 header()
             }
-        } else header()
+            GithubDivider()
+        }
         ReadingUnit(documentKey) {
             content()
             if (onFooterClick != null) {
@@ -220,22 +241,54 @@ private fun ReadingCardSlice(
     topRounded: Boolean,
     bottomRounded: Boolean,
     modifier: Modifier = Modifier,
-    background: Color = GlasmioTheme.colors.elevatedBackground,
+    background: Color = GlasmioTheme.colors.groupedBackground,
+    dividerBelow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sliceModifier =
-        if (topRounded || bottomRounded) {
-            val shape =
-                when {
-                    topRounded && bottomRounded -> GroupedRowSingleShape
-                    topRounded -> GroupedRowTopShape
-                    else -> GroupedRowBottomShape
-                }
-            modifier.clip(shape).background(background)
-        } else {
-            modifier.background(background, RectangleShape)
+    val border = GlasmioTheme.colors.separator
+    val shape =
+        when {
+            topRounded && bottomRounded -> ReadingGroupShape
+            topRounded -> ReadingSliceTopShape
+            bottomRounded -> ReadingSliceBottomShape
+            else -> RectangleShape
         }
+    val sliceModifier =
+        modifier
+            .clip(shape)
+            .background(background, shape)
+            .readingSliceBorder(border, topRounded, bottomRounded, dividerBelow)
     GlasmioGroupedList(modifier = sliceModifier, framed = false, content = content)
+}
+
+/**
+ * Draws one slice of the 1dp box border. A slice that is not the first or last one extends the
+ * outline past its own bounds and clips it, so the sides join up and only the ends get corners.
+ */
+private fun Modifier.readingSliceBorder(
+    color: Color,
+    top: Boolean,
+    bottom: Boolean,
+    dividerBelow: Boolean,
+): Modifier = drawWithContent {
+    drawContent()
+    val stroke = 1.dp.toPx()
+    val radius = 6.dp.toPx()
+    val extra = radius * 2 + stroke
+    val outlineTop = if (top) 0f else -extra
+    val outlineBottom = if (bottom) size.height else size.height + extra
+    clipRect {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(stroke / 2, outlineTop + stroke / 2),
+            size = Size(size.width - stroke, outlineBottom - outlineTop - stroke),
+            cornerRadius = CornerRadius(radius - stroke / 2),
+            style = Stroke(stroke),
+        )
+        if (dividerBelow) {
+            drawRect(color, Offset(0f, size.height - stroke), Size(size.width, stroke))
+        }
+    }
 }
 
 /**
@@ -260,7 +313,7 @@ fun LazyListScope.markdownReadingGroup(
             ReadingGroup(
                 modifier = spacingModifier,
                 onHeaderClick = onHeaderClick,
-                header = { header?.invoke() },
+                header = header,
             ) {
                 placeholder()
             }
@@ -272,7 +325,7 @@ fun LazyListScope.markdownReadingGroup(
             ReadingGroup(
                 modifier = spacingModifier,
                 onHeaderClick = onHeaderClick,
-                header = { header?.invoke() },
+                header = header,
             ) {
                 if (document != null && !document.ready) {
                     document.Fallback(Modifier.fillMaxWidth().padding(bodyPadding))
@@ -299,6 +352,7 @@ fun LazyListScope.markdownReadingGroup(
                     bottomRounded = false,
                     modifier = spacingModifier.fillMaxWidth(),
                     background = background,
+                    dividerBelow = true,
                 ) {
                     if (onHeaderClick != null) {
                         Box(

@@ -4,11 +4,14 @@ package moe.yumeyuka.yumehub.ui.navigation
 
 import android.os.Build
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -55,7 +58,16 @@ internal fun MiuixGlassTopAppBar(
             null
         }
     val backdrop = remember(source) { source?.let(::MiuixTopBarBackdrop) }
-    Box(modifier = modifier) {
+    val border = GlasmioTheme.colors.separator
+    val statusBars = WindowInsets.systemBars
+    Box(
+        modifier =
+            modifier.drawWithContent {
+                drawContent()
+                val y = statusBars.getTop(this) + TopAppBarDefaults.CollapsedHeight.toPx()
+                drawLine(border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            },
+    ) {
         // 原生顶栏只绘制背景带；不传折叠状态，避免它重设前景的高度范围。
         GlassTopAppBar(
             title = "",

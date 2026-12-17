@@ -3,12 +3,16 @@ package moe.yumeyuka.yumehub.feature.worklist
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.neoruaa.glasmio.core.GlasmioTheme
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.core.model.hasActiveCriteria
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
+import moe.yumeyuka.yumehub.ui.component.GithubButton
 import moe.yumeyuka.yumehub.ui.component.PagingContent
 import moe.yumeyuka.yumehub.ui.component.WorkListControls
 import moe.yumeyuka.yumehub.ui.component.collaborationPagingStatus
@@ -82,12 +86,33 @@ fun WorkListPage(
                 ) {
                     it.nodeId ?: it.number.toString()
                 }
+            val pullRequests = kind == CollaborationKind.PullRequest
             AppPage(
-                title = kind.title,
+                title = if (pullRequests) strings.Repository.PullRequests else strings.Repository.Issues,
+                smallTitle = "$owner\n$name",
+                titleStyle =
+                    GlasmioTheme.typography.headlineLarge.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                titleTrailing = {
+                    GithubButton(
+                        text =
+                            if (pullRequests) strings.Repository.NewPullRequest
+                            else strings.Repository.NewIssue,
+                        primary = true,
+                        onClick = { viewModel.setCreationVisible(true) },
+                    )
+                },
                 listState = paging.listState,
-                itemSpacing = 12.dp,
+                horizontalPadding = 16.dp,
+                itemSpacing = 0.dp,
                 actions = actions,
             ) {
+                item(key = "work-list-header") {
+                    WorkListHeader(kind, filter, viewModel::selectFilter)
+                }
                 CollaborationListScreen(
                     kind,
                     slots,

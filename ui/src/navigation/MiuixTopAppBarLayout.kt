@@ -5,7 +5,6 @@ package moe.yumeyuka.yumehub.ui.navigation
 
 import android.icu.text.BreakIterator
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,17 +64,14 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import kotlin.math.abs
-import kotlinx.coroutines.launch
 import moe.yumeyuka.yumehub.ui.component.placeholders.TextLinePlaceholder
 import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
-import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val LargeTitleTopPadding = 16.dp
-private const val TITLE_WIDTH_FRACTION = 0.9
 
 @Composable
 internal fun MiuixTopAppBarLayout(
@@ -131,31 +126,13 @@ internal fun MiuixTopAppBarLayout(
             }
         }
 
-    // Boolean derivedStateOf invalidates only on flip → the spring fires once per crossing, not per
-    // frame.
-    val smallTitleVisible by
+    // Once the large title has faded out it stops being clickable.
+    val largeTitleCollapsed by
         remember(scrollBehavior) {
             derivedStateOf {
                 scrollBehavior?.state?.let { state -> state.collapsedFraction * 3f >= 1f } ?: false
             }
         }
-    val collapseState = scrollBehavior?.state
-    val smallTitleAlpha = remember(collapseState) { Animatable(if (smallTitleVisible) 1f else 0f) }
-    val smallTitleTranslationY =
-        remember(collapseState) { Animatable(if (smallTitleVisible) 0f else 20f) }
-
-    LaunchedEffect(collapseState, smallTitleVisible) {
-        if (smallTitleVisible) {
-            val showSpec = folmeSpring<Float>(damping = 1.0f, response = 0.3f)
-            launch { smallTitleAlpha.animateTo(1f, showSpec) }
-            launch { smallTitleTranslationY.animateTo(0f, showSpec) }
-        } else {
-            val hideSpec = folmeSpring<Float>(damping = 1.0f, response = 0.15f)
-            launch { smallTitleAlpha.animateTo(0f, hideSpec) }
-            launch { smallTitleTranslationY.animateTo(20f, hideSpec) }
-        }
-    }
-
     val animatedTitleColor by
         animateColorAsState(
             targetValue = titleColor,
@@ -171,26 +148,37 @@ internal fun MiuixTopAppBarLayout(
             ) {
                 navigationIcon()
             }
-            Box(
-                Modifier.layoutId("title").graphicsLayer {
-                    alpha = smallTitleAlpha.value
-                    translationY = smallTitleTranslationY.value
-                },
+            Column(
+                Modifier.layoutId("title")
+                    .clipTopAppBarTitle(titleClip) { titleClip.titleOrigin }
+                    .padding(horizontal = 8.dp),
             ) {
-                Text(
-                    text = title,
+                // A two-line title is the github.com "owner over repository" header.
+                val eyebrow = title.substringBefore('\n', missingDelimiterValue = "")
+                if (eyebrow.isNotEmpty()) {
+                    MaterialText(
+                        text = eyebrow,
+                        color = GlasmioTheme.colors.secondaryContent,
+                        style =
+                            GlasmioTheme.typography.bodyLarge.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                MaterialText(
+                    text = title.substringAfter('\n'),
                     color = animatedTitleColor,
                     style =
-                        MiuixTheme.textStyles.title3.copy(
-                            fontFamily = GlasmioTheme.typography.bodyLarge.fontFamily,
+                        GlasmioTheme.typography.bodyLarge.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
                         ),
-                    fontSize = MiuixTheme.textStyles.title3.fontSize,
-                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    softWrap = false,
-                    modifier =
-                        Modifier.clipTopAppBarTitle(titleClip) { titleClip.titleOrigin }
-                            .padding(horizontal = titlePadding),
                 )
             }
             Box(
@@ -227,7 +215,7 @@ internal fun MiuixTopAppBarLayout(
                         }
                         .onSizeChanged { updateHeightOffsetLimit(it.height) },
                 titlePadding = titlePadding,
-                onClick = if (smallTitleVisible) null else largeTitleOnClick,
+                onClick = if (largeTitleCollapsed) null else largeTitleOnClick,
                 footer = largeTitleFooter,
             ) {
                 largeTitleLeading?.invoke()
@@ -431,16 +419,10 @@ internal fun MiuixTopAppBarLayout(
                     0,
                 )
             }
-        val titleMaxWidth =
-            if (maxTitleWidth == Constraints.Infinity) {
-                maxTitleWidth
-            } else {
-                (maxTitleWidth * TITLE_WIDTH_FRACTION).fastRoundToInt()
-            }
         val titlePlaceable =
             measurables
                 .fastFirst { it.layoutId == "title" }
-                .measure(constraints.copy(minWidth = 0, maxWidth = titleMaxWidth, minHeight = 0))
+                .measure(constraints.copy(minWidth = 0, maxWidth = maxTitleWidth, minHeight = 0))
 
         val largeTitlePlaceable =
             measurables
@@ -490,16 +472,7 @@ internal fun MiuixTopAppBarLayout(
             )
 
             // Title
-            var baseX = (constraints.maxWidth - titlePlaceable.width) / 2
-            if (baseX < reservedLeadingWidth) {
-                baseX += (reservedLeadingWidth - baseX)
-            } else if (
-                baseX + titlePlaceable.width > constraints.maxWidth - reservedTrailingWidth
-            ) {
-                baseX +=
-                    ((constraints.maxWidth - reservedTrailingWidth) -
-                        (baseX + titlePlaceable.width))
-            }
+            val baseX = reservedLeadingWidth
             titleClip.titleOrigin =
                 IntOffset(
                     if (layoutDirection == LayoutDirection.Ltr) baseX

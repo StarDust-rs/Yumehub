@@ -2,8 +2,7 @@ package moe.yumeyuka.yumehub.feature.profile
 
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.cache.DataDomain
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+import moe.yumeyuka.yumehub.ui.component.GithubButton
 import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
@@ -67,7 +67,9 @@ fun UserProfilePage(
     val readmeDocument = rememberProfileReadmeDocument(state.profile)
     AppPage(
         title = targetLogin.ifBlank { strings.Profile.ProfileLink },
+        smallTitle = targetLogin.ifBlank { strings.Profile.ProfileLink },
         showTitle = false,
+        horizontalPadding = 16.dp,
         itemSpacing = 0.dp,
         actions = {
             UserProfileActions(
@@ -99,34 +101,36 @@ fun UserProfilePage(
         }
         if (current != null || state.failure == null && !state.unavailable) {
             item(key = "profile-header") {
-                Box(Modifier.padding(bottom = 12.dp)) {
-                    ProfileHeader(
-                        current,
-                        strings.Profile,
-                        {},
-                        { current?.login?.let(onOpenFollowing) },
-                        showEditStatus = false,
-                        fallbackAvatarUrl = avatarUrl,
-                        fallbackName = name ?: login.takeIf { it.isNotBlank() },
-                        fallbackOrganization = organization,
-                    )
-                }
-            }
-            item(key = "profile-details") {
-                Box(Modifier.padding(bottom = 12.dp)) {
-                    ProfileDetailsSection(current, strings.Profile)
-                }
-            }
-            item(key = "profile-collections") {
-                Box(Modifier.padding(bottom = 12.dp)) {
-                    ProfileCollectionsCard(
-                        current,
-                        strings.Profile,
-                        onOpenRepositories,
-                        onOpenStarred,
-                        onOpenOrganizations,
-                    )
-                }
+                ProfileHeader(
+                    current,
+                    strings.Profile,
+                    {},
+                    { current?.login?.let(onOpenFollowing) },
+                    onOpenRepositories,
+                    onOpenStarred,
+                    onOpenOrganizations,
+                    actions = {
+                        if (!viewModel.isSelf && current?.isOrganization != true) {
+                            val following = state.following == true
+                            val explore = strings.Explore
+                            GithubButton(
+                                text =
+                                    if (following) explore.Unfollow else strings.Profile.FollowUser,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled =
+                                    state.following != null &&
+                                        current?.nodeId != null &&
+                                        !state.unavailable &&
+                                        !state.followSubmitting,
+                                onClick = viewModel::toggleFollowing,
+                            )
+                        }
+                    },
+                    showEditStatus = false,
+                    fallbackAvatarUrl = avatarUrl,
+                    fallbackName = name ?: login.takeIf { it.isNotBlank() },
+                    fallbackOrganization = organization,
+                )
             }
             profileContributionItem(current)
             profileReadmeItems(

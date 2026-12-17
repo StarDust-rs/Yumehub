@@ -69,15 +69,10 @@ fun FeedActivity(
             event.type == "CreateEvent" -> ActivityColors.accent
             else -> ActivityColors.neutral
         }
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        val avatarSize = 30.dp
-        // 活动行统一对齐，不随下方用户／仓库卡片的头像尺寸移动。
-        val activityStartPadding = 16.dp + (18.dp - avatarSize) / 2
+    Column(Modifier.fillMaxWidth().githubCard()) {
+        val avatarSize = 32.dp
         Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp, start = activityStartPadding, end = 2.dp),
+            Modifier.fillMaxWidth().padding(top = 16.dp, start = 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -163,27 +158,29 @@ fun FeedActivity(
                         lineHeightStyle = FeedLineHeightStyle,
                     )
                 }
-            Text(
-                headerText,
-                modifier = Modifier.weight(1f),
-                style = headerStyle,
-                color = colors.secondaryContent,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
             val relativeTime =
                 remember(event.createdAt, strings.Notifications) {
                     formatRelativeTime(event.createdAt, strings.Notifications)
                 }
-            relativeTime?.let { time ->
+            Column(Modifier.weight(1f)) {
                 Text(
-                    time,
-                    style = styles.footnote.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                    color = colors.tertiaryContent,
-                    maxLines = 1,
+                    headerText,
+                    style = headerStyle,
+                    color = colors.secondaryContent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                relativeTime?.let { time ->
+                    Text(
+                        time,
+                        style = styles.footnote.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        color = colors.secondaryContent,
+                        maxLines = 1,
+                    )
+                }
             }
         }
+        CompositionLocalProvider(LocalActivityCardBordered provides false) {
         when {
             event.workItem() != null -> FeedWorkCard(event, state, onOpen)
             event.payload.release != null ->
@@ -204,6 +201,7 @@ fun FeedActivity(
                     action = { FeedAction(state, true, onRetry, onToggle) },
                 )
             }
+        }
         }
     }
 }

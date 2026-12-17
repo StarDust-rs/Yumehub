@@ -73,7 +73,6 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.navigation.AppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
-import moe.yumeyuka.yumehub.ui.navigation.floatingBottomInset
 import moe.yumeyuka.yumehub.ui.platform.LocalPageLinkHandler
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriOpener
 
@@ -93,7 +92,6 @@ internal class NavigationShellArgs(
     val accounts: StateFlow<List<AccountAvatar>>,
     val onAddAccount: () -> Unit,
     val onSwitchAccount: (String) -> Unit,
-    val keepBottomBarExpanded: Boolean,
     val pageBackdrops: Map<MainTab, LayerBackdrop>,
     val glassBase: Backdrop,
     val onSignOut: () -> Unit,
@@ -173,11 +171,7 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
     val openWork: (WorkTarget) -> Unit = { target ->
         openRoute(WorkDetailRoute(target.owner, target.repository, target.kind, target.number))
     }
-    // 只有标签根且底栏可见时在这里预留悬浮底栏的空间。
-    val bottomPadding =
-        if (tab != null && !args.topTabs) {
-            floatingBottomInset(args.navigationInset) + NavigationBarClearance
-        } else args.navigationInset
+    val bottomPadding = args.navigationInset
     // host 只能按真正会变的入参重建，否则 CompositionLocal 每次都换人。
     val host =
         remember(child, route, navigator, bottomPadding, args.pageReports, pageOwner) {
@@ -259,9 +253,6 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                 )
             ExploreTabRoute ->
                 ExplorePage(
-                    onOpenSearch = { openRoute(ExploreSearchRoute) },
-                    onOpenTrending = { openRoute(DiscoveryRoute.Trending) },
-                    onOpenFeatured = { openRoute(DiscoveryRoute.Featured) },
                     onOpenRepository = openRepository,
                     onOpenWork = openWork,
                     onOpenUser = { user ->

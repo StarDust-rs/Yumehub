@@ -24,11 +24,9 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.yumeyucca.lucide.ChevronLeft
 import io.github.yumeyucca.lucide.Lucide
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 
 /**
@@ -178,16 +176,12 @@ fun AppPage(
     }
 
     val navigation: @Composable () -> Unit = {
-        if (back) {
-            GlasmioIconButton(
-                onClick = { if (!locked && host.backEnabled) onBack?.invoke() ?: host.onBack() },
-                enabled = !locked && host.backButtonEnabled,
-            ) {
-                AppIcon(Lucide.ChevronLeft, contentDescription = backLabel)
-            }
-        } else {
-            leading()
-        }
+        GithubHeaderNavigation(
+            back = back,
+            backEnabled = !locked && host.backButtonEnabled,
+            onBack = { if (!locked && host.backEnabled) onBack?.invoke() ?: host.onBack() },
+            leading = leading,
+        )
     }
     val provideBackdrop = sharedBackdrop ?: LocalPageBackdrop.current
     CompositionLocalProvider(LocalPageBackdrop provides provideBackdrop) {
@@ -207,6 +201,14 @@ fun AppPage(
                         if (viewportContent != null) pageStateHolder.listState else pageState
                     pageStateHolder.topBarState(titleScrollKey)
                 } else null
+            // Without the shared glass header, the page draws its own actions as GitHub buttons.
+            val inlineSink = remember { HeaderActionsSink() }
+            val inlineHeader = headerMotion == null || headerEntryKey == null
+            if (inlineHeader && headerActions == null) {
+                CompositionLocalProvider(LocalHeaderActionsSink provides inlineSink) {
+                    Box(Modifier.size(0.dp)) { actions() }
+                }
+            }
             AppListPage(
                 title = title,
                 showTitle = showTitle,
@@ -230,8 +232,8 @@ fun AppPage(
                 navigation = navigation,
                 actions = {
                     host.shellActions()
-                    if (headerMotion == null || headerEntryKey == null) {
-                        actions()
+                    if (inlineHeader) {
+                        GithubHeaderActions(headerActions ?: inlineSink.actions, root = !back)
                     }
                 },
                 horizontalPadding = horizontalPadding,

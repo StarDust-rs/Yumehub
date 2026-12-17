@@ -2,6 +2,11 @@ package moe.yumeyuka.yumehub.locale
 
 public data class RepositoryStrings(
     val Code: String,
+    val Watch: String,
+    val Fork: String,
+    val About: String,
+    val Activity: String,
+    val ViewAllFiles: String,
     val Public: String,
     val Private: String,
     val Manage: String,
@@ -121,6 +126,11 @@ public data class RepositoryStrings(
 internal val ZhHansRepositoryStrings: RepositoryStrings =
     RepositoryStrings(
         Code = "代码",
+        Watch = "关注",
+        Fork = "复刻",
+        About = "关于",
+        Activity = "活动",
+        ViewAllFiles = "查看所有文件",
         Public = "公开",
         Private = "私有",
         Manage = "管理仓库",
@@ -240,6 +250,11 @@ internal val ZhHansRepositoryStrings: RepositoryStrings =
 internal val EnRepositoryStrings: RepositoryStrings =
     RepositoryStrings(
         Code = "Code",
+        Watch = "Watch",
+        Fork = "Fork",
+        About = "About",
+        Activity = "Activity",
+        ViewAllFiles = "View all files",
         Public = "Public",
         Private = "Private",
         Manage = "Manage repository",

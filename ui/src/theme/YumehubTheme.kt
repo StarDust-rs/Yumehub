@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.GlassColors
+import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassContentColor
 import io.github.neoruaa.glasmio.core.LocalGroupedListIconColor
@@ -31,7 +33,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 
-/** Accent seeds offered in 设置 → 强调色 (iOS palette + GitHub green). */
+/** Accent seeds offered in 设置 → 强调色 (GitHub blue + iOS palette). */
 val AccentPalette: List<Color> =
     listOf(
         Color(DefaultAccentColorArgb),
@@ -68,10 +70,12 @@ fun YumehubTheme(
         val animatedAccent by
             animateColorAsState(accent, tween(durationMillis = 420), label = "accent")
         val colorScheme =
-            remember(isDark, animatedAccent) { iosColorScheme(isDark, animatedAccent) }
+            remember(isDark, animatedAccent) { primerColorScheme(isDark, animatedAccent) }
         GlasmioTheme(
             isDark = isDark,
             colorScheme = colorScheme,
+            colors =
+                remember(isDark, animatedAccent) { primerGlassColors(isDark, animatedAccent) },
             appearance =
                 GlassAppearance(
                     liquidGlassEnabled = liquidGlassEnabled,
@@ -130,69 +134,77 @@ fun readableForeground(preferred: Color, background: Color, fallback: Color): Co
     return lerp(opaque, fallback, upper)
 }
 
-/**
- * iOS-style neutral surfaces with the accent as the only chromatic color.
- *
- * Glasmio's default [io.github.neoruaa.glasmio.core.glasmioColorScheme] tints every neutral from
- * the accent, which muddies contrast once a non-blue seed is chosen; MeiloX keeps the grays fixed
- * and only lets the accent drive primary/containers, and this mirrors that.
- */
-private fun iosColorScheme(
+/** GitHub Primer neutrals, as used by github.com; only the accent follows the user's choice. */
+private fun primerGlassColors(isDark: Boolean, accent: Color): GlassColors =
+    defaultGlassColors(isDark, accent)
+        .copy(
+            content = if (isDark) Color(0xFFF0F6FC) else Color(0xFF1F2328),
+            secondaryContent = if (isDark) Color(0xFF9198A1) else Color(0xFF59636E),
+            tertiaryContent = if (isDark) Color(0xFF656C76) else Color(0xFF818B98),
+            groupedBackground = if (isDark) Color(0xFF0D1117) else Color.White,
+            elevatedBackground = if (isDark) Color(0xFF151B23) else Color(0xFFF6F8FA),
+            separator = if (isDark) Color(0xFF3D444D) else Color(0xFFD1D9E0),
+            destructive = if (isDark) Color(0xFFF85149) else Color(0xFFCF222E),
+        )
+
+private fun primerColorScheme(
     isDark: Boolean,
     accent: Color,
 ): ColorScheme {
-    val surface = if (isDark) Color.Black else Color.White
+    val surface = if (isDark) Color(0xFF0D1117) else Color.White
     val accentLuminance = accent.compositeOver(surface).luminance()
     val blackContrast = (accentLuminance + 0.05f) / 0.05f
     val whiteContrast = 1.05f / (accentLuminance + 0.05f)
-    val onAccent = if (blackContrast >= whiteContrast) Color.Black else Color.White
-    val outline = Color(0xFF8E8E93)
+    // github.com keeps white labels on its blue buttons.
+    val onAccent =
+        if (accent == Color(DefaultAccentColorArgb) || whiteContrast > blackContrast) Color.White
+        else Color.Black
     return if (isDark) {
-        val mutedSurface = Color(0xFF1C1C1E)
-        val raisedSurface = Color(0xFF2C2C2E)
+        val mutedSurface = Color(0xFF151B23)
+        val raisedSurface = Color(0xFF212830)
         darkColorScheme(
             primary = accent,
             onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.26f),
             onPrimaryContainer = accent,
             background = surface,
-            onBackground = Color.White,
+            onBackground = Color(0xFFF0F6FC),
             surface = surface,
-            onSurface = Color.White,
+            onSurface = Color(0xFFF0F6FC),
             surfaceVariant = mutedSurface,
-            onSurfaceVariant = Color(0xB2EBEBF5),
+            onSurfaceVariant = Color(0xFF9198A1),
             surfaceDim = surface,
             surfaceBright = raisedSurface,
             surfaceContainerLowest = surface,
             surfaceContainerLow = mutedSurface,
             surfaceContainer = mutedSurface,
             surfaceContainerHigh = raisedSurface,
-            surfaceContainerHighest = Color(0xFF3A3A3C),
-            outline = outline,
-            outlineVariant = Color(0x2BFFFFFF),
-            error = Color(0xFFFF4245),
+            surfaceContainerHighest = Color(0xFF262C36),
+            outline = Color(0xFF656C76),
+            outlineVariant = Color(0xFF3D444D),
+            error = Color(0xFFF85149),
         )
     } else {
-        val mutedSurface = Color(0xFFF2F2F7)
+        val mutedSurface = Color(0xFFF6F8FA)
         lightColorScheme(
             primary = accent,
             onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.16f),
             onPrimaryContainer = accent,
-            background = mutedSurface,
-            onBackground = Color.Black,
+            background = surface,
+            onBackground = Color(0xFF1F2328),
             surface = surface,
-            onSurface = Color.Black,
+            onSurface = Color(0xFF1F2328),
             surfaceVariant = mutedSurface,
-            onSurfaceVariant = Color(0x993C3C43),
+            onSurfaceVariant = Color(0xFF59636E),
             surfaceContainerLowest = surface,
             surfaceContainerLow = mutedSurface,
             surfaceContainer = mutedSurface,
-            surfaceContainerHigh = Color(0xFFE8E8ED),
-            surfaceContainerHighest = Color(0xFFDDDDE3),
-            outline = outline,
-            outlineVariant = Color(0xFFE6E6E6),
-            error = Color(0xFFFF383C),
+            surfaceContainerHigh = Color(0xFFEFF2F5),
+            surfaceContainerHighest = Color(0xFFE6EAEF),
+            outline = Color(0xFF818B98),
+            outlineVariant = Color(0xFFD1D9E0),
+            error = Color(0xFFCF222E),
         )
     }
 }

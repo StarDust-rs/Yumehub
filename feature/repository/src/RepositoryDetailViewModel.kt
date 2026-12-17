@@ -17,6 +17,8 @@ import moe.yumeyuka.yumehub.data.cache.CachedDataState
 import moe.yumeyuka.yumehub.data.repository.RepositoryContentRepository
 import moe.yumeyuka.yumehub.data.repository.RepositoryContentTimeoutException
 import moe.yumeyuka.yumehub.data.repository.RepositoryTextContent
+import moe.yumeyuka.yumehub.data.repository.WorkspaceCommit
+import moe.yumeyuka.yumehub.data.repository.WorkspaceEntry
 import moe.yumeyuka.yumehub.data.repository.WorkspacesRepository
 import moe.yumeyuka.yumehub.data.repository.WorkspacesTimeoutException
 import moe.yumeyuka.yumehub.data.storage.mmkv.TokenStore
@@ -49,6 +51,15 @@ data class RepositoryDetailUiState(
     val readme: RepositoryLoad<RepositoryTextPreview> = RepositoryLoad.Loading,
     val selectedRef: String? = null,
     val refs: RepositoryLoad<List<String>> = RepositoryLoad.Loading,
+    val files: RepositoryRootFiles? = null,
+)
+
+/** Root listing shown on the overview, as on the github.com repository page. */
+data class RepositoryRootFiles(
+    val ref: String,
+    val entries: List<WorkspaceEntry>,
+    val commit: WorkspaceCommit? = null,
+    val updatedAt: Map<String, String> = emptyMap(),
 )
 
 class RepositoryDetailViewModel(
@@ -67,6 +78,7 @@ class RepositoryDetailViewModel(
     private var repositoryObserver: Job? = null
     private var readmeObserver: Job? = null
     private var refsJob: Job? = null
+    private var filesJob: Job? = null
     private var accountGeneration = 0L
 
     val uiState = mutableUiState.asStateFlow()
@@ -138,6 +150,40 @@ class RepositoryDetailViewModel(
             }
         }
         resource.refresh(force) { contentRepository.loadReadme(account, owner, repository, ref) }
+        if (ref != null) loadFiles(account, session, ref)
+    }
+
+    private fun loadFiles(account: String, session: Long, ref: String) {
+        filesJob?.cancel()
+        if (mutableUiState.value.files?.ref != ref) {
+            mutableUiState.value = mutableUiState.value.copy(files = null)
+        }
+        fun publish(files: RepositoryRootFiles) {
+            if (session == accountGeneration && isCurrentAccount(account) && ref == currentRef()) {
+                mutableUiState.value = mutableUiState.value.copy(files = files)
+            }
+        }
+        filesJob = viewModelScope.launch {
+            // The listing is supplementary: on failure the Code button still opens the browser.
+            try {
+                val entries = workspaces.loadDirectory(account, owner, repository, ref, "")
+                var files = RepositoryRootFiles(ref, entries)
+                publish(files)
+                files = files.copy(commit = workspaces.loadCommit(account, owner, repository, ref, null))
+                publish(files)
+                val updatedAt =
+                    workspaces.loadUpdatedAt(
+                        account,
+                        owner,
+                        repository,
+                        ref,
+                        entries.map { it.path },
+                    )
+                publish(files.copy(updatedAt = updatedAt))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {}
+        }
     }
 
     fun openReadme() = setPage(RepositoryDetailPage.Readme)
@@ -230,6 +276,7 @@ class RepositoryDetailViewModel(
         activeAccount = account
         accountGeneration++
         refsJob?.cancel()
+        filesJob?.cancel()
         repositoryObserver?.cancel()
         readmeObserver?.cancel()
         readmeObserver = null

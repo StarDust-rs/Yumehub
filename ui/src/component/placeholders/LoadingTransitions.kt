@@ -1,5 +1,8 @@
 package moe.yumeyuka.yumehub.ui.component.placeholders
 
+import moe.yumeyuka.yumehub.ui.component.githubCard
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -24,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import kotlin.math.roundToInt
 import moe.yumeyuka.yumehub.ui.component.LocalReadingReceipt
 import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
@@ -71,7 +73,7 @@ fun LoadingCard(
     content: @Composable () -> Unit,
 ) {
     if (grouped) {
-        GlasmioGroupedList(modifier = modifier) {
+        Column(modifier.fillMaxWidth().githubCard()) {
             LoadingContent(loading, placeholder = placeholder, content = content)
         }
     } else {

@@ -6,7 +6,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -18,10 +17,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
@@ -46,8 +43,6 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.LoadFailureToast
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
-import moe.yumeyuka.yumehub.ui.component.UserAvatar
-import moe.yumeyuka.yumehub.ui.component.placeholders.AvatarPlaceholder
 import moe.yumeyuka.yumehub.ui.component.rememberMarkdownBlockDocument
 import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
@@ -303,49 +298,9 @@ fun RepositoryPage(
                     RepositoryDetailPage.Overview -> currentName
                     RepositoryDetailPage.Readme -> strings.Readme
                 },
-            titleStyle =
-                if (overviewActions) {
-                    GlasmioTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold)
-                } else null,
-            // 总览页大标题上方放 @属主徽标、行尾放属主头像，大标题自然下移让位。
-            // 属主来自路由，头像在数据到达前先占位，顶栏高度不随加载变化。
-            titleEyebrow =
-                if (overviewActions) {
-                    {
-                        Text(
-                            "@$currentOwner",
-                            style = GlasmioTheme.textStyles.footnote,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = GlasmioTheme.colors.secondaryContent,
-                            maxLines = 1,
-                        )
-                    }
-                } else null,
-            titleFooter =
-                if (overviewActions) {
-                    {
-                        RepositoryHeaderDescription(
-                            description = description,
-                            loading = state.repository is RepositoryLoad.Loading,
-                        )
-                    }
-                } else null,
-            titleOnClick =
-                if (overviewActions && details != null && host.navigationEnabled) {
-                    { infoOpen = true }
-                } else null,
-            titleTrailing =
-                if (overviewActions) {
-                    {
-                        UserAvatar(
-                            url = details?.owner?.avatarUrl,
-                            login = details?.owner?.login ?: currentOwner,
-                            type = details?.owner?.type,
-                            size = 56.dp,
-                            placeholder = { AvatarPlaceholder(56.dp) },
-                        )
-                    }
-                } else null,
+            showTitle = !overviewActions,
+            // github.com puts the owner over the repository name in its header.
+            smallTitle = if (overviewActions) "$currentOwner\n$currentName" else null,
             onBack = {
                 if (host.backEnabled && !viewModel.navigateUp()) {
                     onExit()
@@ -567,6 +522,19 @@ fun RepositoryPage(
                 },
                 readmeAnchor = currentReadmeAnchor,
                 overviewState = overview,
+                description = description,
+                onOpenInfo = { if (details != null && host.navigationEnabled) infoOpen = true },
+                onOpenNotifications = { openSheet(RepositorySheet.Notifications) },
+                onOpenReadme = {
+                    if (host.navigationEnabled) {
+                        viewModel.openReadme()
+                        currentReadmeAnchor = null
+                    }
+                },
+                onOpenEntry = { path, directory ->
+                    if (host.navigationEnabled)
+                        latestOpenWorkspaces(currentRef, path, !directory, null)
+                },
                 onToggleStar = {
                     if (host.navigationEnabled) overviewViewModel.star()
                 },

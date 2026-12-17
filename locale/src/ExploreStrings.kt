@@ -41,7 +41,7 @@ public data class ExploreStrings(
 
 internal val ZhHansExploreStrings: ExploreStrings =
     ExploreStrings(
-        Title = "探索",
+        Title = "动态",
         Discover = "发现",
         Trending = "热门仓库",
         Featured = "精选仓库",
@@ -104,7 +104,7 @@ internal val ZhHansExploreStrings: ExploreStrings =
 
 internal val EnExploreStrings: ExploreStrings =
     ExploreStrings(
-        Title = "Explore",
+        Title = "Feed",
         Discover = "Discover",
         Trending = "Trending repositories",
         Featured = "Featured repositories",

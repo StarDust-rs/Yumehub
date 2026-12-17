@@ -14,7 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -40,13 +42,16 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationPhase
 import moe.yumeyuka.yumehub.core.model.githubWebUri
+import moe.yumeyuka.yumehub.feature.profile.ProfileRoute
+import moe.yumeyuka.yumehub.feature.search.ExploreSearchRoute
 import moe.yumeyuka.yumehub.ui.component.LocalEditorFocusReady
+import moe.yumeyuka.yumehub.ui.component.UserAvatar
+import moe.yumeyuka.yumehub.ui.navigation.LocalGithubShell
+import moe.yumeyuka.yumehub.ui.navigation.GithubShell
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 import moe.yumeyuka.yumehub.ui.navigation.HeaderMotionController
 import moe.yumeyuka.yumehub.ui.navigation.LocalCardMotionEnabled
-import moe.yumeyuka.yumehub.ui.navigation.LocalHeaderMotion
 import moe.yumeyuka.yumehub.ui.navigation.LocalRouteEntryReady
-import moe.yumeyuka.yumehub.ui.navigation.NavigationHeaderOverlay
 
 private const val MinPredictiveBackPercent = 1f
 private const val MaxPredictiveBackPercent = 100f
@@ -302,9 +307,28 @@ internal fun AppNavContainer(
             "AppNavContainer 必须由提供 NavigationEventDispatcher 的 Activity 托管"
         }
     val dispatcherOwner = rememberChildDispatcherOwner(parentDispatcherOwner, enabled = !locked)
+    var drawerOpen by remember { mutableStateOf(false) }
+    val args = LocalNavigationShellArgs.current
+    val githubShell =
+        remember(component, args.accounts, args.currentLogin) {
+            GithubShell(
+                openMenu = { drawerOpen = true },
+                openSearch = {
+                    if (!component.state.locked) component.navigator.push(ExploreSearchRoute)
+                },
+                openInbox = { component.openMainTab(MainTab.Notifications) },
+                openProfile = {
+                    if (!component.state.locked) component.navigator.push(ProfileRoute)
+                },
+                avatar = {
+                    val avatars by args.accounts.collectAsStateWithLifecycle()
+                    UserAvatar(avatars.firstOrNull()?.avatarUrl, args.currentLogin, size = 32.dp)
+                },
+            )
+        }
     CompositionLocalProvider(
         LocalNavigationEventDispatcherOwner provides dispatcherOwner,
-        LocalHeaderMotion provides headerMotion,
+        LocalGithubShell provides githubShell,
     ) {
         val navBackdrop =
             if (GlasmioTheme.appearance.usesBackdrop) rememberLayerBackdrop() else null
@@ -326,7 +350,7 @@ internal fun AppNavContainer(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            NavigationHeaderOverlay(motion = headerMotion, backdrop = navBackdrop)
+            GithubDrawer(component, drawerOpen, onClose = { drawerOpen = false })
         }
     }
 }

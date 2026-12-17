@@ -54,9 +54,10 @@ fun ProfilePage(
     val readmeDocument = rememberProfileReadmeDocument(profile)
     AppPage(
         title = strings.Profile.Title,
+        smallTitle = profile?.login ?: strings.Profile.Title,
         showTitle = false,
         back = true,
-        horizontalPadding = 12.dp,
+        horizontalPadding = 16.dp,
         itemSpacing = 0.dp,
         actions = { ProfileAccountMenu(accounts, onAddAccount, onSwitchAccount) },
         backgroundColor = GlasmioTheme.colors.groupedBackground,

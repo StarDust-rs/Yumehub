@@ -15,7 +15,7 @@ enum class ThemeMode {
 }
 
 /** GitHub green; kept as a plain ARGB int so the storage layer stays UI-free. */
-const val DefaultAccentColorArgb: Int = 0xFF3FB950.toInt()
+const val DefaultAccentColorArgb: Int = 0xFF1F6FEB.toInt()
 
 /** Predictive back amplitude, as a percentage of the full gesture distance. */
 const val DefaultPredictiveBackProgress: Float = 100f
@@ -71,7 +71,6 @@ class SettingsStore internal constructor(storage: KeyValueStorage) :
                 DefaultPredictiveBackProgress
             }
         }
-    val keepBottomBarExpanded by boolFlow(false)
     val glassHdrEnabled by boolFlow(false)
     val fpsCounter by boolFlow(false)
     val exploreFeedFilters by
@@ -94,7 +93,6 @@ class SettingsStore internal constructor(storage: KeyValueStorage) :
         topBarBlurEnabled
         predictiveBackEnabled
         predictiveBackMaxProgress
-        keepBottomBarExpanded
         glassHdrEnabled
         fpsCounter
         homeWorkItems

@@ -14,6 +14,11 @@ import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 
+/** Lets list content open the search field and the filter sheet that [WorkListControls] owns. */
+class WorkListOpeners(val search: () -> Unit, val filters: () -> Unit)
+
+val LocalWorkListOpeners = staticCompositionLocalOf { WorkListOpeners({}, {}) }
+
 /** 讨论不属于 Issue/PR 的 CollaborationKind；kind 为空时使用讨论筛选项。 */
 @Composable
 fun WorkListControls(
@@ -58,21 +63,26 @@ fun WorkListControls(
         dismissSearch,
         common.Search,
     ) {
-        content(
-            {
-                WorkListActions(
-                    enabled,
-                    onSearch = { searching = true },
-                    onShowFilterSheet = {
-                        focus.clearFocus(force = true)
-                        keyboard?.hide()
-                        onShowFilters?.invoke()
-                        sheetVisible = true
-                    },
-                )
-            },
-            searching,
-        )
+        val openFilters = {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+            onShowFilters?.invoke()
+            sheetVisible = true
+        }
+        CompositionLocalProvider(
+            LocalWorkListOpeners provides WorkListOpeners({ searching = true }, openFilters),
+        ) {
+            content(
+                {
+                    WorkListActions(
+                        enabled,
+                        onSearch = { searching = true },
+                        onShowFilterSheet = openFilters,
+                    )
+                },
+                searching,
+            )
+        }
     }
     WorkListFilterSheet(
         visible = sheetVisible,

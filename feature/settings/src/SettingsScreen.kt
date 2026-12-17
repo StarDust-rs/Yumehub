@@ -197,19 +197,10 @@ private fun InterfaceSection(viewModel: SettingsPageViewModel) {
     val reduceTransparency by viewModel.reduceTransparency.collectAsStateWithLifecycle()
     val topBarBlurEnabled by viewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current.Settings
-    val keepBottomBarExpanded by viewModel.keepBottomBarExpanded.collectAsStateWithLifecycle()
     val glassHdrEnabled by viewModel.glassHdrEnabled.collectAsStateWithLifecycle()
     val accent = GlasmioTheme.colors.accent
 
     ListSection(strings.Interface) {
-        ToggleRow(
-            title = strings.PinBottomBar,
-            subtitle = strings.PinBottomBarHint,
-            checked = keepBottomBarExpanded,
-            onCheckedChange = viewModel::setKeepBottomBarExpanded,
-            tint = accent,
-            icon = Lucide.PanelBottom,
-        )
         // Glass effects need Android 12; hide switches that would do nothing below it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ToggleRow(

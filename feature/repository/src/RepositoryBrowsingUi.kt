@@ -45,6 +45,7 @@ internal fun RepositoryRefSelector(
     enabled: Boolean,
     onSelected: (String) -> Unit,
     onRetry: () -> Unit,
+    trigger: (@Composable (open: () -> Unit) -> Unit)? = null,
 ) {
     RepositoryRefField(
         label = LocalAppStrings.current.Repository.Refs,
@@ -53,6 +54,7 @@ internal fun RepositoryRefSelector(
         enabled = enabled,
         onUpdate = onSelected,
         onLoadRefs = onRetry,
+        trigger = trigger,
     )
 }
 
@@ -64,6 +66,7 @@ private fun RepositoryRefField(
     enabled: Boolean,
     onUpdate: (String) -> Unit,
     onLoadRefs: () -> Unit,
+    trigger: (@Composable (open: () -> Unit) -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current.Repository
     val common = LocalAppStrings.current.Common
@@ -80,21 +83,20 @@ private fun RepositoryRefField(
             }
         }
     val refreshError = (refs as? RepositoryLoad.Ready)?.refreshError
-    GlasmioListRow(
+    val open: () -> Unit = {
+        query = ""
+        onLoadRefs()
+        choosing = true
+    }
+    if (trigger != null) trigger(open)
+    else GlasmioListRow(
         title = label,
         subtitle =
             value.takeIf(String::isNotBlank)?.let { repositoryRefLabel(it, strings) }
                 ?: strings.ChooseRef,
         systemName = null,
         leading = { AppIcon(Lucide.GitBranch, contentDescription = null, size = 20.dp) },
-        onClick =
-            if (enabled)
-                ({
-                    query = ""
-                    onLoadRefs()
-                    choosing = true
-                })
-            else null,
+        onClick = if (enabled) open else null,
     )
     AppBottomSheet(
         visible = choosing && enabled,

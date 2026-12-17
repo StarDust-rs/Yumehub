@@ -11,7 +11,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.core.GlasmioTheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,7 +22,6 @@ import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.yumeyucca.lucide.ListFilter
 import io.github.yumeyucca.lucide.Lucide
-import io.github.yumeyucca.lucide.Search
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import moe.yumeyuka.yumehub.core.model.WorkTarget
@@ -28,6 +30,7 @@ import moe.yumeyuka.yumehub.data.api.dto.UserDto
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.GithubButton
 import moe.yumeyuka.yumehub.ui.component.IdlePagingRevalidation
 import moe.yumeyuka.yumehub.ui.component.PagingContent
 import moe.yumeyuka.yumehub.ui.component.ReadFailureState
@@ -40,9 +43,6 @@ import org.koin.androidx.compose.koinViewModel
 @OptIn(FlowPreview::class)
 @Composable
 fun ExplorePage(
-    onOpenSearch: () -> Unit,
-    onOpenTrending: () -> Unit,
-    onOpenFeatured: () -> Unit,
     onOpenRepository: (RepositoryDto) -> Unit,
     onOpenWork: (WorkTarget) -> Unit,
     onOpenUser: (UserDto) -> Unit,
@@ -100,26 +100,19 @@ fun ExplorePage(
             title = strings.Explore.Title,
             back = false,
             listState = paging.listState,
-            contentHeader = {
-                ExploreDiscoverSection(onOpenTrending, onOpenFeatured)
-            },
             itemSpacing = 12.dp,
-            actions = {
-                moe.yumeyuka.yumehub.ui.component.ToolbarActions(
-                    moe.yumeyuka.yumehub.ui.component.toolbarIcon(
-                        Lucide.Search,
-                        strings.Common.Search,
-                        key = "search",
-                        onClick = onOpenSearch,
-                    ),
-                    moe.yumeyuka.yumehub.ui.component.toolbarIcon(
-                        Lucide.ListFilter,
-                        strings.WorkList.SortAndFilter,
-                        enabled = options != null,
-                        key = "filter",
-                    ) {
-                        filtersVisible = true
-                    },
+            titleStyle =
+                GlasmioTheme.typography.headlineLarge.copy(
+                    fontSize = 22.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            titleTrailing = {
+                GithubButton(
+                    text = strings.WorkList.Filter,
+                    icon = Lucide.ListFilter,
+                    enabled = options != null,
+                    onClick = { filtersVisible = true },
                 )
             },
         ) {

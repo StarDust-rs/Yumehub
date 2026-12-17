@@ -118,7 +118,7 @@ internal fun EditorViewport(
                         LocalHeaderMotion.current != null && LocalHeaderEntryKey.current != null
                     if (!sharedHeader) {
                         Row(
-                            Modifier.onSizeChanged {
+                            Modifier.padding(end = 16.dp).onSizeChanged {
                                 actionsWidth = maxOf(reservedActionWidth, it.width)
                             },
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

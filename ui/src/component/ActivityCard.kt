@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 
 internal val ActivityCardSpacing = 14.dp
+
+/** False when a surrounding card already draws the border, as in feed entries. */
+internal val LocalActivityCardBordered = compositionLocalOf { true }
 
 /** 统一卡片宽度、内容边距与操作区。可选封面的底部间距由封面内容提供。 */
 @Composable
@@ -29,7 +32,8 @@ fun ActivityCard(
     modifier: Modifier = Modifier,
     cover: (@Composable () -> Unit)? = null,
 ) {
-    GlasmioGroupedList(modifier = modifier) {
+    val bordered = LocalActivityCardBordered.current
+    Column(if (bordered) modifier.fillMaxWidth().githubCard() else modifier.fillMaxWidth()) {
         ActivityCardContent(
             header,
             summary,

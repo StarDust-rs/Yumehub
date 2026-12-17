@@ -1,19 +1,21 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.yumeyucca.lucide.ChevronRight
 import io.github.yumeyucca.lucide.Lucide
 import io.github.yumeyucca.lucide.MessagesSquare
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
@@ -101,12 +103,6 @@ internal fun FeedReleaseCard(event: FeedEventDto, repository: RepositoryDto?, op
         title = title,
         body = release.body,
         open = open,
-        cover = {
-            RepositoryCover(
-                imageUrl = release.socialPreviewImageUrl ?: repository?.openGraphImageUrl,
-                description = strings.ReleaseCover(title),
-            )
-        },
         header = {
             RepositoryCardHeading(
                 repository = repository,
@@ -122,50 +118,58 @@ private fun FeedDetailCard(
     body: String?,
     open: (() -> Unit)?,
     header: @Composable () -> Unit,
-    cover: (@Composable () -> Unit)? = null,
     titleMaxLines: Int = 2,
     compactSummary: Boolean = false,
 ) {
+    val colors = GlasmioTheme.colors
     ActivityCard(
         onClick = open,
-        cover = cover,
         header = header,
         summary = {
-            ActivityCardSummary(
-                title,
-                body,
-                titleStyle =
-                    if (compactSummary) workItemTitleStyle() else feedDetailTitleStyle(),
-                bodyStyle =
-                    if (compactSummary)
-                        repositoryCardBodyStyle().copy(fontSize = 14.sp, lineHeight = 20.sp)
-                    else repositoryCardBodyStyle(),
-                titleMaxLines = titleMaxLines,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    title,
+                    style = if (compactSummary) workItemTitleStyle() else feedDetailTitleStyle(),
+                    color = colors.content,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = titleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // github.com previews the body in an inset box that ends with "Read more".
+                body?.takeIf(String::isNotBlank)?.let { preview ->
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(GithubCornerShape)
+                            .background(colors.elevatedBackground)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            preview,
+                            style = repositoryCardBodyStyle().copy(fontSize = 14.sp, lineHeight = 20.sp),
+                            color = colors.content,
+                            maxLines = if (compactSummary) 3 else 6,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (open != null) {
+                            Text(
+                                LocalAppStrings.current.Explore.ReadMore,
+                                style =
+                                    GlasmioTheme.textStyles.body.copy(
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
+                                color = colors.content,
+                            )
+                        }
+                    }
+                }
+            }
         },
-        action = open?.let { onOpen -> { FeedReadMoreButton(onOpen) } },
     )
 }
 
 @Composable
 internal fun feedDetailTitleStyle() =
     workItemTitleStyle().copy(fontSize = 18.sp, lineHeight = 24.sp)
-
-@Composable
-private fun FeedReadMoreButton(onOpen: () -> Unit) {
-    GlasmioButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.heightIn(min = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = LocalAppStrings.current.Explore.ReadMore,
-                style = GlasmioTheme.textStyles.body.copy(fontSize = 16.sp, lineHeight = 22.sp),
-                color = GlasmioTheme.colors.content,
-                maxLines = 1,
-            )
-            AppIcon(Lucide.ChevronRight, contentDescription = null, size = 20.dp)
-        }
-    }
-}

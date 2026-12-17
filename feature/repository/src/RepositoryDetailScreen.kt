@@ -50,6 +50,11 @@ internal fun LazyListScope.RepositoryDetailScreen(
     onToggleStar: () -> Unit,
     onRepositoryExternal: (String) -> Unit,
     onOpenLicense: () -> Unit,
+    description: String?,
+    onOpenInfo: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenReadme: () -> Unit,
+    onOpenEntry: (path: String, directory: Boolean) -> Unit,
 ) {
     val loaded = state.repository
     if (loaded is RepositoryLoad.Error) {
@@ -80,23 +85,56 @@ internal fun LazyListScope.RepositoryDetailScreen(
         }
     }
     when (state.page) {
-        RepositoryDetailPage.Overview ->
-            repositoryOverview(
-                strings,
-                repository,
-                state.readme,
-                readmeDocument,
-                onRetryReadme,
-                overviewState,
-                enabled,
-                onToggleStar,
-                onBrowseFiles,
-                onOpenIssues,
-                onOpenPullRequests,
-                onRepositoryExternal,
-                onOpenLicense,
-                onOpenSource,
+        RepositoryDetailPage.Overview -> {
+            // Exactly two items precede the README group; anchor scrolling counts on it.
+            item(key = "repository-header") {
+                LoadingContent(
+                    loading = repository == null,
+                    placeholder = { RepositoryHeaderPlaceholder() },
+                ) {
+                    if (repository != null)
+                        RepositoryWebHeader(
+                            repository = repository,
+                            state = overviewState,
+                            description = description,
+                            enabled = enabled,
+                            onToggleStar = onToggleStar,
+                            onOpenInfo = onOpenInfo,
+                            onOpenNotifications = onOpenNotifications,
+                            onOpenReadme = onOpenReadme,
+                            onOpenIssues = onOpenIssues,
+                            onOpenPullRequests = onOpenPullRequests,
+                            onExternal = onRepositoryExternal,
+                            onOpenLicense = onOpenLicense,
+                        )
+                }
+            }
+            item(key = "repository-entries") {
+                LoadingCard(
+                    loading = repository == null,
+                    placeholder = { RepositoryEntryRowsPlaceholder() },
+                ) {
+                    if (repository != null)
+                        RepositoryWebFiles(
+                            state = state,
+                            currentRef = currentRef,
+                            enabled = enabled,
+                            onSwitchRef = onSwitchRef,
+                            onLoadRefs = onLoadRefs,
+                            onBrowseFiles = onBrowseFiles,
+                            onOpenEntry = onOpenEntry,
+                        )
+                }
+            }
+            repositoryReadmeItems(
+                strings = strings,
+                preview = state.readme,
+                readmeDocument = readmeDocument,
+                onOpenSource = onOpenSource,
+                onRetry = onRetryReadme,
+                overview = true,
             )
+        }
         RepositoryDetailPage.Readme -> {
             repository?.let { repositoryLocation(strings, it, ref = currentRef) }
             val readme = state.readme
@@ -121,72 +159,6 @@ internal fun LazyListScope.RepositoryDetailScreen(
             )
         }
     }
-}
-
-private fun LazyListScope.repositoryOverview(
-    strings: RepositoryStrings,
-    repository: RepositoryDto?,
-    readme: RepositoryLoad<RepositoryTextPreview>,
-    readmeDocument: MarkdownBlockDocument?,
-    onRetryReadme: () -> Unit,
-    overview: RepositoryOverviewState,
-    enabled: Boolean,
-    onToggleStar: () -> Unit,
-    onBrowseFiles: () -> Unit,
-    onOpenIssues: (() -> Unit)?,
-    onOpenPullRequests: (() -> Unit)?,
-    onExternal: (String) -> Unit,
-    onOpenLicense: () -> Unit,
-    onOpenSource: (String?) -> Unit,
-) {
-    item(key = "repository-header") {
-        LoadingContent(
-            loading = repository == null,
-            modifier = Modifier.padding(bottom = 12.dp),
-            placeholder = { RepositoryHeaderPlaceholder() },
-        ) {
-            if (repository != null) {
-                Column {
-                    RepositoryHeaderCard(
-                        repository,
-                        overview,
-                        enabled,
-                        onToggleStar,
-                        onFork = { onExternal("fork") },
-                        onOpenLink = onExternal,
-                    )
-                }
-            }
-        }
-    }
-    item(key = "repository-entries") {
-        LoadingCard(
-            loading = repository == null,
-            modifier = Modifier.padding(bottom = 12.dp),
-            placeholder = { RepositoryEntryRowsPlaceholder() },
-        ) {
-            if (repository != null) {
-                RepositoryEntryCard(
-                    repository,
-                    overview,
-                    enabled,
-                    onBrowseFiles,
-                    onOpenIssues,
-                    onOpenPullRequests,
-                    onExternal,
-                    onOpenLicense,
-                )
-            }
-        }
-    }
-    repositoryReadmeItems(
-        strings = strings,
-        preview = readme,
-        readmeDocument = readmeDocument,
-        onOpenSource = onOpenSource,
-        onRetry = onRetryReadme,
-        overview = true,
-    )
 }
 
 @Composable

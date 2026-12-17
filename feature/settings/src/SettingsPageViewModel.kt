@@ -23,7 +23,6 @@ internal class SettingsPageViewModel(
     val topBarBlurEnabled: StateFlow<Boolean> = settingsStore.topBarBlurEnabled.state
     val predictiveBackEnabled: StateFlow<Boolean> = settingsStore.predictiveBackEnabled.state
     val predictiveBackMaxProgress: StateFlow<Float> = settingsStore.predictiveBackMaxProgress.state
-    val keepBottomBarExpanded: StateFlow<Boolean> = settingsStore.keepBottomBarExpanded.state
     val glassHdrEnabled: StateFlow<Boolean> = settingsStore.glassHdrEnabled.state
     val fpsCounter: StateFlow<Boolean> = settingsStore.fpsCounter.state
 
@@ -55,10 +54,6 @@ internal class SettingsPageViewModel(
         settingsStore.predictiveBackMaxProgress.set(
             value.coerceIn(MinPredictiveBackProgress, MaxPredictiveBackProgress),
         )
-    }
-
-    fun setKeepBottomBarExpanded(value: Boolean) {
-        settingsStore.keepBottomBarExpanded.set(value)
     }
 
     fun setGlassHdrEnabled(value: Boolean) {

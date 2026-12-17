@@ -13,7 +13,6 @@ class SettingsViewModel(private val settingsStore: SettingsStore) : ViewModel() 
     val topBarBlurEnabled: StateFlow<Boolean> = settingsStore.topBarBlurEnabled.state
     val predictiveBackEnabled: StateFlow<Boolean> = settingsStore.predictiveBackEnabled.state
     val predictiveBackMaxProgress: StateFlow<Float> = settingsStore.predictiveBackMaxProgress.state
-    val keepBottomBarExpanded: StateFlow<Boolean> = settingsStore.keepBottomBarExpanded.state
     val glassHdrEnabled: StateFlow<Boolean> = settingsStore.glassHdrEnabled.state
     val fpsCounter: StateFlow<Boolean> = settingsStore.fpsCounter.state
 
@@ -39,10 +38,6 @@ class SettingsViewModel(private val settingsStore: SettingsStore) : ViewModel() 
 
     fun setPredictiveBackMaxProgress(progress: Float) {
         settingsStore.predictiveBackMaxProgress.set(progress)
-    }
-
-    fun setKeepBottomBarExpanded(enabled: Boolean) {
-        settingsStore.keepBottomBarExpanded.set(enabled)
     }
 
     fun setGlassHdrEnabled(enabled: Boolean) {

@@ -76,7 +76,7 @@ internal fun WorkDetailContext(
                         url = author.avatarUrl,
                         login = login,
                         type = author.type,
-                        modifier = Modifier.clickable(role = Role.Link) { open(profileUrl(login)) },
+                        modifier = Modifier.clickable(role = Role.Button) { open(profileUrl(login)) },
                         size = 20.dp,
                     )
                     GithubLinkText(login, profileUrl(login))
@@ -117,7 +117,7 @@ private fun BranchChip(branch: String, url: String?) {
         modifier =
             Modifier.clip(GithubCornerShape)
                 .background(accent.copy(alpha = 0.12f))
-                .then(if (url != null) Modifier.clickable(role = Role.Link) { open(url) } else Modifier)
+                .then(if (url != null) Modifier.clickable(role = Role.Button) { open(url) } else Modifier)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         color = accent,
         fontFamily = FontFamily.Monospace,

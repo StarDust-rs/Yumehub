@@ -25,7 +25,7 @@ fun repositoryUrl(owner: String, name: String): String = "$GithubWebOrigin/$owne
 fun Modifier.openOnClick(url: String?, enabled: Boolean = true): Modifier {
     if (url == null) return this
     val open = rememberPageLinkHandler()
-    return clickable(enabled = enabled, role = Role.Link) { open(url) }
+    return clickable(enabled = enabled, role = Role.Button) { open(url) }
 }
 
 /** A name that behaves like a github.com link: bold, one line, opens [url] when tapped. */

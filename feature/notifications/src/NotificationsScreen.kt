@@ -1,6 +1,20 @@
 package moe.yumeyuka.yumehub.feature.notifications
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import moe.yumeyuka.yumehub.ui.component.GithubCornerShape
+import moe.yumeyuka.yumehub.ui.component.githubListRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -21,6 +35,7 @@ import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 internal fun LazyListScope.NotificationsScreen(
     strings: NotificationsStrings,
     state: NotificationsUiState,
+    onFilterChange: (NotificationFilter) -> Unit,
     notifications: List<NotificationDto>,
     hasActiveSearch: Boolean,
     onLoadMore: () -> Unit,
@@ -35,6 +50,7 @@ internal fun LazyListScope.NotificationsScreen(
     onReconcileUncertain: () -> Unit = {},
     onAcknowledgeUncertain: () -> Unit = {},
 ) {
+    item(key = "notifications-header") { NotificationsHeader(state.filter, onFilterChange) }
     if (state.uncertainThreadIds.isNotEmpty()) {
         item(key = "notifications-uncertain-banner") {
             val common = LocalAppStrings.current.Common
@@ -104,7 +120,7 @@ internal fun LazyListScope.NotificationsScreen(
         contentType = { "notification-card" },
     ) { index ->
         val notification = notifications.getOrNull(index)
-        Box(cardItemMotion()) {
+        Box(cardItemMotion().githubListRow()) {
             NotificationRow(
                 notification,
                 notification?.let { state.previews[it] },
@@ -142,21 +158,36 @@ internal fun LazyListScope.NotificationsScreen(
     }
 }
 
+/** The Inbox / Unread / Done tabs above a github.com notification list. */
 @Composable
-internal fun NotificationsControls(
-    state: NotificationsUiState,
+internal fun NotificationsHeader(
+    selected: NotificationFilter,
     onFilterChange: (NotificationFilter) -> Unit,
 ) {
     val strings = LocalAppStrings.current.Notifications
-    val filterItems =
-        remember(strings) { NotificationFilter.entries.map { it to it.label(strings) } }
-    GlasmioSegmentedControl(
-        items = filterItems,
-        selected = state.filter,
-        onSelected = onFilterChange,
-        modifier = Modifier.fillMaxWidth(),
-        height = 36.dp,
-    )
+    val colors = GlasmioTheme.colors
+    val shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(colors.elevatedBackground)
+            .border(1.dp, colors.separator, shape)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        NotificationFilter.entries.forEach { filter ->
+            val active = filter == selected
+            Text(
+                filter.label(strings),
+                modifier =
+                    Modifier.clip(GithubCornerShape)
+                        .clickable(role = Role.Tab) { onFilterChange(filter) }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                color = if (active) colors.content else colors.secondaryContent,
+                fontSize = 14.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
 }
 
 private fun LazyListScope.notificationStatus(

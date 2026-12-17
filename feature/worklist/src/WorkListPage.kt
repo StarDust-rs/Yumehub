@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
+import moe.yumeyuka.yumehub.core.model.CollaborationStateFilter
 import moe.yumeyuka.yumehub.core.model.hasActiveCriteria
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
@@ -48,14 +49,16 @@ fun WorkListPage(
         )
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
-    val filtered = filter.hasActiveCriteria()
+    val filtered = filter.hasActiveCriteria(defaultState = CollaborationStateFilter.Open)
     val filterOptions by viewModel.filterOptions.collectAsStateWithLifecycle()
     val branchPicker by viewModel.branchPicker.collectAsStateWithLifecycle()
     val assigneePicker by viewModel.assigneePicker.collectAsStateWithLifecycle()
     val optionsFailed by viewModel.optionsFailed.collectAsStateWithLifecycle()
     val creationState by viewModel.creationState.collectAsStateWithLifecycle()
+    val counts by viewModel.counts.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(viewModel) {
         viewModel.initializeCreation(createInitially)
+        viewModel.loadCounts()
     }
     val pages = remember(viewModel, filter) { viewModel.itemsFor(filter) }
     WorkListControls(
@@ -111,7 +114,7 @@ fun WorkListPage(
                 actions = actions,
             ) {
                 item(key = "work-list-header") {
-                    WorkListHeader(kind, filter, viewModel::selectFilter)
+                    WorkListHeader(kind, filter, counts, viewModel::selectFilter)
                 }
                 CollaborationListScreen(
                     kind,

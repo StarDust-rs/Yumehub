@@ -28,6 +28,7 @@ import io.github.yumeyucca.lucide.Search
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.core.model.CollaborationListFilter
 import moe.yumeyuka.yumehub.core.model.CollaborationStateFilter
+import moe.yumeyuka.yumehub.data.repository.WorkStateCounts
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.GithubCornerShape
@@ -39,6 +40,7 @@ import moe.yumeyuka.yumehub.ui.component.LocalWorkListOpeners
 internal fun WorkListHeader(
     kind: CollaborationKind,
     filter: CollaborationListFilter,
+    counts: WorkStateCounts?,
     onSelect: (CollaborationListFilter) -> Unit,
 ) {
     val colors = GlasmioTheme.colors
@@ -95,9 +97,10 @@ internal fun WorkListHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf(
-                        CollaborationStateFilter.Open to strings.Open,
-                        CollaborationStateFilter.Closed to strings.Closed,
-                        CollaborationStateFilter.All to strings.All,
+                        CollaborationStateFilter.Open to
+                            labelWithCount(counts?.open, strings.Open),
+                        CollaborationStateFilter.Closed to
+                            labelWithCount(counts?.closed, strings.Closed),
                     )
                     .forEach { (state, label) ->
                         val selected = filter.state == state
@@ -139,3 +142,7 @@ internal fun WorkListHeader(
         }
     }
 }
+
+/** github.com writes the total before the word: "1,234 Open". */
+private fun labelWithCount(count: Int?, label: String): String =
+    if (count == null) label else "${String.format(java.util.Locale.US, "%,d", count)} $label"

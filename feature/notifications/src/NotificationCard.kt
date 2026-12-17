@@ -57,6 +57,7 @@ internal fun NotificationCard(
 ) {
     LoadingCard(
         loading = notification == null,
+        grouped = false,
         placeholder = { NotificationRowPlaceholder() },
     ) {
         if (notification != null) {

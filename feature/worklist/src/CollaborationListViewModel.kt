@@ -16,7 +16,6 @@ import kotlinx.serialization.json.Json
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.core.model.CollaborationListFilter
 import moe.yumeyuka.yumehub.core.model.CollaborationScopeFilter
-import moe.yumeyuka.yumehub.core.model.CollaborationStateFilter
 import moe.yumeyuka.yumehub.data.api.dto.AssigneeOptionDto
 import moe.yumeyuka.yumehub.data.api.dto.CollaborationFilterOptions
 import moe.yumeyuka.yumehub.data.api.dto.WorkCreationDraft
@@ -26,6 +25,7 @@ import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.cache.repositoryCacheTag
 import moe.yumeyuka.yumehub.data.cache.workListCacheTag
 import moe.yumeyuka.yumehub.data.repository.WorkListRepository
+import moe.yumeyuka.yumehub.data.repository.WorkStateCounts
 import moe.yumeyuka.yumehub.data.repository.WorkspacesRepository
 import moe.yumeyuka.yumehub.data.storage.mmkv.CommentDraftStore
 
@@ -94,8 +94,10 @@ internal class CollaborationListViewModel(
         }
 
     private val mutableFilter =
-        MutableStateFlow(CollaborationListFilter(state = CollaborationStateFilter.All))
+        MutableStateFlow(CollaborationListFilter())
     val filter = mutableFilter.asStateFlow()
+    private val mutableCounts = MutableStateFlow<WorkStateCounts?>(null)
+    val counts = mutableCounts.asStateFlow()
     private val mutableOptions = MutableStateFlow(CollaborationFilterOptions())
     val filterOptions = mutableOptions.asStateFlow()
     private val mutableOptionsFailed = MutableStateFlow(false)
@@ -245,6 +247,7 @@ internal class CollaborationListViewModel(
                         formRevision = mutableCreationState.value.formRevision + 1,
                         visible = mutableCreationState.value.visible && !navigate,
                     )
+                loadCounts()
                 if (navigate) created.tryEmit(number to draft.title)
             } else {
                 mutableCreationState.update {
@@ -336,6 +339,18 @@ internal class CollaborationListViewModel(
         val state = mutableAssigneePicker.value
         if (state.assignees.isNotEmpty() && state.hasMore) loadMoreAssignees()
         else loadAssignees(state.query)
+    }
+
+    fun loadCounts() {
+        viewModelScope.launch {
+            try {
+                mutableCounts.value = source.stateCounts(login, owner, repo, kind)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The counts are decoration; the list works without them.
+            }
+        }
     }
 
     fun loadFilterOptions() {

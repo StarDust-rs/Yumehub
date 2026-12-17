@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.yumeyucca.lucide.Building2
 import io.github.yumeyucca.lucide.FaceSlightlySmiling
 import io.github.yumeyucca.lucide.Lucide
 import io.github.yumeyucca.lucide.UsersRound
@@ -78,15 +79,6 @@ internal fun ProfileHeader(
                             count = profile?.starredRepositoriesCount?.toString(),
                             onClick = {
                                 profile?.let { onOpenStarred(it.login) }
-                                Unit
-                            },
-                        ),
-                    )
-                    add(
-                        GithubTab(
-                            strings.Organizations,
-                            onClick = {
-                                profile?.let { onOpenOrganizations(it.login) }
                                 Unit
                             },
                         ),
@@ -212,6 +204,30 @@ internal fun ProfileHeader(
                 )
                 Text(
                     strings.Audience(profile.followers, profile.following),
+                    color = colors.content,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        // github.com has no Organizations tab; it lists them in the profile sidebar instead.
+        if (!organization && profile != null) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { onOpenOrganizations(profile.login) }
+                    .height(32.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppIcon(
+                    Lucide.Building2,
+                    contentDescription = null,
+                    size = 16.dp,
+                    tint = colors.secondaryContent,
+                )
+                Text(
+                    strings.Organizations,
                     color = colors.content,
                     fontSize = 14.sp,
                     maxLines = 1,

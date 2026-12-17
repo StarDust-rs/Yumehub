@@ -116,9 +116,8 @@ fun NotificationsPage(
     AppPage(
         title = strings.Title,
         listState = listState,
-        itemSpacing = 12.dp,
+        itemSpacing = 0.dp,
         back = false,
-        contentHeader = { NotificationsControls(state, viewModel::selectFilter) },
         actions = {
             ToolbarActions(
                 toolbarIcon(Lucide.Search, common.Search) {
@@ -157,6 +156,7 @@ fun NotificationsPage(
         NotificationsScreen(
             strings = strings,
             state = state,
+            onFilterChange = viewModel::selectFilter,
             notifications = notifications,
             hasActiveSearch = query.isNotEmpty(),
             onLoadMore = viewModel::loadMore,

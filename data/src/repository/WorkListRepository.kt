@@ -42,6 +42,8 @@ data class WorkCardContent(
     val updates: Flow<CollaborationItemDto>,
 )
 
+data class WorkStateCounts(val open: Int, val closed: Int)
+
 class WorkListRepository(
     private val api: GitHubGraphQlApi,
     private val tokens: TokenStore,
@@ -51,6 +53,39 @@ class WorkListRepository(
     private val filterOptionsCache = FilterOptionsCache()
 
     suspend fun mutations(account: String): MutationCoordinator = cache.mutations(account)
+
+    /** The Open and Closed totals github.com prints above a repository's issue or PR list. */
+    suspend fun stateCounts(
+        account: String,
+        owner: String,
+        repository: String,
+        kind: CollaborationKind,
+    ): WorkStateCounts {
+        val field = if (kind == CollaborationKind.Issue) "issues" else "pullRequests"
+        val closedStates = if (kind == CollaborationKind.Issue) "CLOSED" else "[CLOSED, MERGED]"
+        val data =
+            GithubGraphQlSession(api, tokens, account)
+                .execute(
+                    """
+                    query WorkStateCounts(${'$'}owner: String!, ${'$'}name: String!) {
+                        repository(owner: ${'$'}owner, name: ${'$'}name) {
+                            open: $field(states: OPEN) { totalCount }
+                            closed: $field(states: $closedStates) { totalCount }
+                        }
+                    }
+                    """
+                        .trimIndent(),
+                    buildJsonObject {
+                        put("owner", owner)
+                        put("name", repository)
+                    },
+                )
+                .graphObject("repository")
+        fun count(key: String): Int =
+            data.graphObject(key).get("totalCount")?.jsonPrimitive?.intOrNull
+                ?: throw GithubPageException()
+        return WorkStateCounts(open = count("open"), closed = count("closed"))
+    }
 
     suspend fun create(
         account: String,

@@ -46,8 +46,8 @@ fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = GlasmioTheme.textStyles.subheadline.copy(fontWeight = FontWeight.Normal),
-            color = GlasmioTheme.colors.secondaryContent,
+            style = GlasmioTheme.textStyles.subheadline.copy(fontWeight = FontWeight.SemiBold),
+            color = GlasmioTheme.colors.content,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         trailing?.invoke()

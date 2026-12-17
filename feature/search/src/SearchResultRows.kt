@@ -1,5 +1,7 @@
 package moe.yumeyuka.yumehub.feature.search
 
+import moe.yumeyuka.yumehub.ui.component.GithubDivider
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyListScope
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
@@ -33,17 +35,28 @@ internal fun LazyListScope.searchResultRows(
             ExploreCategory.Issues, ExploreCategory.PullRequests -> {
                 val work = result as? ExploreResult.Work
                 val kind = if (category == ExploreCategory.Issues) CollaborationKind.Issue else CollaborationKind.PullRequest
-                WorkItemCard(work?.item, kind, onClick = work?.let { { onOpenWork(it.target) } })
+                Column {
+                    WorkItemCard(
+                        work?.item,
+                        kind,
+                        grouped = false,
+                        onClick = work?.let { { onOpenWork(it.target) } },
+                    )
+                    GithubDivider()
+                }
             }
             ExploreCategory.People, ExploreCategory.Organizations -> {
                 val user = (result as? ExploreResult.Actor)?.item
-                LoadingCard(user == null, placeholder = { UserRowPlaceholder() }) {
-                    if (user != null) GlasmioListRow(
-                        title = user.login.orEmpty(),
-                        subtitle = user.name?.takeUnless { it.isBlank() || it == user.login },
-                        leading = { UserAvatar(user.avatarUrl, user.login, user.type) },
-                        onClick = { onOpenUser(user) },
-                    )
+                Column {
+                    LoadingCard(user == null, grouped = false, placeholder = { UserRowPlaceholder() }) {
+                        if (user != null) GlasmioListRow(
+                            title = user.login.orEmpty(),
+                            subtitle = user.name?.takeUnless { it.isBlank() || it == user.login },
+                            leading = { UserAvatar(user.avatarUrl, user.login, user.type) },
+                            onClick = { onOpenUser(user) },
+                        )
+                    }
+                    GithubDivider()
                 }
             }
             ExploreCategory.Code -> {

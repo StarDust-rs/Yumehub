@@ -1,5 +1,8 @@
 package moe.yumeyuka.yumehub.feature.workdetail
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import moe.yumeyuka.yumehub.ui.component.githubCard
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -44,7 +47,7 @@ internal fun WorkDetailHeader(
     val strings = LocalAppStrings.current.WorkDetail
     val projectTitle =
         state.projectTitles?.let { it.firstOrNull() ?: strings.NoProjects } ?: strings.Projects
-    GlasmioGroupedList {
+    Column(Modifier.fillMaxWidth().githubCard()) {
         LoadingContent(
             loading = entry == null,
             placeholder = { WorkHeaderPlaceholder() },

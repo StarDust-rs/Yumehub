@@ -27,6 +27,7 @@ class App : Application(), KoinComponent {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
         startKoin {
             androidContext(this@App)
             modules(appModule)

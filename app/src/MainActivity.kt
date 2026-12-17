@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) CrashReport.showIfPresent(this)
         var firstCompositionReady = false
         splash.setKeepOnScreenCondition { !firstCompositionReady }
         loginOpen = savedInstanceState?.getBoolean(LoginOpenKey) == true

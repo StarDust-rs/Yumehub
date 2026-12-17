@@ -3,7 +3,8 @@ name: Release
 
 # Push a tag like v1, v1.2 or v1.2.3 (or publish a release in the GitHub UI) and this
 # builds the latest commit of the default branch and attaches the signed APK to the release.
-# Run it by hand (Actions > Release > Run workflow) for a signed test build with no release.
+# Run it by hand (Actions > Release > Run workflow) for a signed test build with no release;
+# the APK is then downloadable from the run page as a plain .apk, not a zip.
 
 on:
   push:
@@ -222,22 +223,39 @@ jobs:
 
           (cd build/release-artifacts && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
+      # archive: false uploads each file as-is, so the run page offers the real .apk
+      # instead of a zip. Each such artifact is named after its file.
+      - name: Upload APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: build/release-artifacts/Yumehub-*.apk
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload checksums
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: build/release-artifacts/SHA256SUMS.txt
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload license notices
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: build/release-artifacts/Yumehub-*-notices.zip
+          archive: false
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Upload R8 mapping
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: r8-mapping
           path: app/build/outputs/mapping/release/mapping.txt
+          archive: false
+          retention-days: 14
           if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: release-${{ steps.version.outputs.tag }}
-          path: build/release-artifacts/*
-          retention-days: 14
-          compression-level: 0
-          if-no-files-found: error
 
       - name: Extract release notes
         if: github.event_name == 'push'

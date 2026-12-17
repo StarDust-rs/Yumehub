@@ -39,7 +39,8 @@ checked into `app/build.gradle.kts`.
 
 To try the pipeline without publishing anything, run **Actions > Release > Run workflow**
 (optionally with a branch name to build). It builds a signed release APK and uploads it as a
-workflow artifact only. If a build fails, the Gradle error is shown as an annotation on the run.
+workflow artifact only, as a plain `.apk` (not a zip), next to `SHA256SUMS.txt`, the notices zip
+and the R8 `mapping.txt`. If a build fails, the Gradle error is shown as an annotation on the run.
 
 ## Repository secrets
 

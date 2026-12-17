@@ -17,7 +17,7 @@ import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 /** Lets list content open the search field and the filter sheet that [WorkListControls] owns. */
 class WorkListOpeners(val search: () -> Unit, val filters: () -> Unit)
 
-val LocalWorkListOpeners = staticCompositionLocalOf { WorkListOpeners({}, {}) }
+val LocalWorkListOpeners = compositionLocalOf { WorkListOpeners({}, {}) }
 
 /** 讨论不属于 Issue/PR 的 CollaborationKind；kind 为空时使用讨论筛选项。 */
 @Composable
@@ -54,6 +54,21 @@ fun WorkListControls(
         delay(200)
         onQueryChange(input.text)
     }
+    // One instance for the life of the page: a fresh object per recomposition would invalidate
+    // everything that reads the local, including the lazy list being composed.
+    val latestOnShowFilters by rememberUpdatedState(onShowFilters)
+    val openers =
+        remember(focus, keyboard) {
+            WorkListOpeners(
+                search = { searching = true },
+                filters = {
+                    focus.clearFocus(force = true)
+                    keyboard?.hide()
+                    latestOnShowFilters?.invoke()
+                    sheetVisible = true
+                },
+            )
+        }
     AppBackHandler(enabled = searching && !sheetVisible, onBack = dismissSearch)
     PageSearchLayout(
         searching,
@@ -63,21 +78,13 @@ fun WorkListControls(
         dismissSearch,
         common.Search,
     ) {
-        val openFilters = {
-            focus.clearFocus(force = true)
-            keyboard?.hide()
-            onShowFilters?.invoke()
-            sheetVisible = true
-        }
-        CompositionLocalProvider(
-            LocalWorkListOpeners provides WorkListOpeners({ searching = true }, openFilters),
-        ) {
+        CompositionLocalProvider(LocalWorkListOpeners provides openers) {
             content(
                 {
                     WorkListActions(
                         enabled,
-                        onSearch = { searching = true },
-                        onShowFilterSheet = openFilters,
+                        onSearch = openers.search,
+                        onShowFilterSheet = openers.filters,
                     )
                 },
                 searching,

@@ -383,7 +383,7 @@ internal fun RepositoryWebFiles(
                     }
                     GithubDivider()
                 }
-                files.entries.take(FilePreviewLimit).forEachIndexed { index, entry ->
+                files.entries.forEachIndexed { index, entry ->
                     if (index > 0) GithubDivider()
                     Row(
                         Modifier.fillMaxWidth()
@@ -398,7 +398,9 @@ internal fun RepositoryWebFiles(
                             if (entry.directory || entry.submodule) Lucide.Folder else Lucide.File,
                             contentDescription = null,
                             size = 16.dp,
-                            tint = colors.secondaryContent,
+                            tint =
+                                if (entry.directory || entry.submodule) FolderBlue
+                                else colors.secondaryContent,
                             filled = entry.directory || entry.submodule,
                         )
                         Text(
@@ -414,21 +416,10 @@ internal fun RepositoryWebFiles(
                         }
                     }
                 }
-                GithubDivider()
-                Text(
-                    strings.Repository.ViewAllFiles,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .clickable(enabled = enabled, onClick = onBrowseFiles)
-                            .padding(vertical = 12.dp),
-                    color = colors.accent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
             }
         }
     }
 }
 
-private const val FilePreviewLimit = 12
+/** The blue github.com draws folders in. */
+private val FolderBlue = androidx.compose.ui.graphics.Color(0xFF54AEFF)

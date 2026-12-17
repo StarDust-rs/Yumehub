@@ -133,6 +133,16 @@ internal fun MiuixTopAppBarLayout(
                 scrollBehavior?.state?.let { state -> state.collapsedFraction * 3f >= 1f } ?: false
             }
         }
+    // A page without its own small title repeats the large one, so the small one appears only
+    // once the large one has faded out. A distinct small title (owner/repository) always shows.
+    val smallTitleFades = largeTitle.isNotEmpty() && largeTitle == title
+    val smallTitleAlpha =
+        remember(scrollBehavior, smallTitleFades) {
+            {
+                val frac = scrollBehavior?.state?.collapsedFraction
+                if (!smallTitleFades || frac == null) 1f else (frac * 3f).coerceIn(0f, 1f)
+            }
+        }
     val animatedTitleColor by
         animateColorAsState(
             targetValue = titleColor,
@@ -150,6 +160,7 @@ internal fun MiuixTopAppBarLayout(
             }
             Column(
                 Modifier.layoutId("title")
+                    .graphicsLayer { alpha = smallTitleAlpha() }
                     .clipTopAppBarTitle(titleClip) { titleClip.titleOrigin }
                     .padding(horizontal = 8.dp),
             ) {

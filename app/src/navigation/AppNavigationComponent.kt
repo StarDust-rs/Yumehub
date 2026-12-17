@@ -322,7 +322,8 @@ internal fun AppNavContainer(
                 },
                 avatar = {
                     val avatars by args.accounts.collectAsStateWithLifecycle()
-                    UserAvatar(avatars.firstOrNull()?.avatarUrl, args.currentLogin, size = 32.dp)
+                    val current = avatars.firstOrNull { it.login == args.currentLogin } ?: avatars.firstOrNull()
+                    UserAvatar(current?.avatarUrl, args.currentLogin, size = 32.dp)
                 },
             )
         }

@@ -14,7 +14,7 @@ enum class ThemeMode {
     Dark,
 }
 
-/** GitHub green; kept as a plain ARGB int so the storage layer stays UI-free. */
+/** GitHub blue; kept as a plain ARGB int so the storage layer stays UI-free. */
 const val DefaultAccentColorArgb: Int = 0xFF1F6FEB.toInt()
 
 /** Predictive back amplitude, as a percentage of the full gesture distance. */

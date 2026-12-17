@@ -111,7 +111,11 @@ internal fun GithubDrawer(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                UserAvatar(avatars.firstOrNull()?.avatarUrl, login, size = 32.dp)
+                UserAvatar(
+                    (avatars.firstOrNull { it.login == login } ?: avatars.firstOrNull())?.avatarUrl,
+                    login,
+                    size = 32.dp,
+                )
                 Text(
                     login,
                     color = colors.content,

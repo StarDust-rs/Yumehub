@@ -73,6 +73,7 @@ private fun WorkItemContent(
         } ?: item.user?.login
     val subIssues =
         shown.subIssuesTotal?.takeIf { it > 0 }?.let { "${shown.subIssuesCompleted ?: 0}/$it" }
+    val mergeProgress = workMergeProgress(write.mergePhase)
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -92,15 +93,16 @@ private fun WorkItemContent(
             )
             val repository = item.repositoryName?.takeIf { it.count { c -> c == '/' } == 1 }
             val author = item.user?.login
-            Text(
-                linkedText(
-                    listOfNotNull(reference, opened, subIssues, workMergeProgress(write.mergePhase))
-                        .joinToString(" · "),
-                    repository to repository?.let { "$GithubWebOrigin/$it" },
-                    author to author?.let(::profileUrl),
-                ),
+            LinkedText(
+                text = listOfNotNull(reference, opened, subIssues, mergeProgress).joinToString(" · "),
+                links =
+                    listOf(
+                        repository to repository?.let { "$GithubWebOrigin/$it" },
+                        author to author?.let(::profileUrl),
+                    ),
                 style = GlasmioTheme.textStyles.caption1.copy(fontSize = 12.sp, lineHeight = 18.sp),
                 color = colors.secondaryContent,
+                onTap = onClick,
             )
         }
         if (item.commentsCount > 0) {

@@ -112,7 +112,12 @@ fun CommentAuthorHeader(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                UserAvatar(avatarUrl, author, size = CommentAvatarSize)
+                UserAvatar(
+                    avatarUrl,
+                    author,
+                    modifier = Modifier.openOnClick(author?.let(::profileUrl)),
+                    size = CommentAvatarSize,
+                )
                 Column(Modifier.weight(1f)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -120,7 +125,9 @@ fun CommentAuthorHeader(
                     ) {
                         Text(
                             author ?: LocalAppStrings.current.Workspaces.UnknownAuthor,
-                            modifier = Modifier.weight(1f),
+                            modifier =
+                                Modifier.weight(1f, fill = false)
+                                    .openOnClick(author?.let(::profileUrl)),
                             style = GlasmioTheme.textStyles.subheadline,
                             color = GlasmioTheme.colors.content,
                             maxLines = 1,

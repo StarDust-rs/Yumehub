@@ -147,6 +147,8 @@ fun WorkDetailPage(
                 WorkDetailHeader(
                     state,
                     kind,
+                    owner,
+                    name,
                     onInformation = {
                         if (host.navigationEnabled) infoVisible = true
                     },

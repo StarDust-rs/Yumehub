@@ -14,12 +14,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,8 +37,12 @@ import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.GithubButton
 import moe.yumeyuka.yumehub.ui.component.GithubCornerShape
 import moe.yumeyuka.yumehub.ui.component.GithubDivider
+import moe.yumeyuka.yumehub.ui.component.GithubLinkText
+import moe.yumeyuka.yumehub.ui.component.openOnClick
+import moe.yumeyuka.yumehub.ui.component.profileUrl
 import moe.yumeyuka.yumehub.ui.component.GithubTab
 import moe.yumeyuka.yumehub.ui.component.GithubTabRow
+import moe.yumeyuka.yumehub.ui.component.MaterialFileIcon
 import moe.yumeyuka.yumehub.ui.component.UserAvatar
 import moe.yumeyuka.yumehub.ui.component.formatRelativeTime
 import moe.yumeyuka.yumehub.ui.component.githubCard
@@ -136,12 +142,26 @@ internal fun RepositoryWebHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val ownerLogin = repository.owner?.login
             UserAvatar(
                 url = repository.owner?.avatarUrl,
-                login = repository.owner?.login,
+                login = ownerLogin,
                 type = repository.owner?.type,
+                modifier = Modifier.openOnClick(ownerLogin?.let(::profileUrl)),
                 size = 24.dp,
             )
+            // github.com shows "owner / repository"; the owner opens the profile, the rest the info sheet.
+            if (ownerLogin != null) {
+                GithubLinkText(
+                    ownerLogin,
+                    profileUrl(ownerLogin),
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = colors.secondaryContent,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Normal,
+                )
+                Text("/", color = colors.secondaryContent, fontSize = 20.sp)
+            }
             Text(
                 repository.name.orEmpty(),
                 modifier = Modifier.weight(1f, fill = false),
@@ -361,9 +381,15 @@ internal fun RepositoryWebFiles(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        UserAvatar(commit.avatarUrl, commit.authorLogin, size = 20.dp)
+                        UserAvatar(
+                            commit.avatarUrl,
+                            commit.authorLogin,
+                            modifier = Modifier.openOnClick(commit.authorLogin?.let(::profileUrl)),
+                            size = 20.dp,
+                        )
                         Text(
                             commit.authorLogin ?: commit.authorName.orEmpty(),
+                            modifier = Modifier.openOnClick(commit.authorLogin?.let(::profileUrl)),
                             color = colors.content,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -383,7 +409,11 @@ internal fun RepositoryWebFiles(
                     }
                     GithubDivider()
                 }
-                files.entries.forEachIndexed { index, entry ->
+                // github.com lists the first nine entries and folds the rest behind "Show all files".
+                var showAll by remember(files) { mutableStateOf(false) }
+                val shown =
+                    if (showAll) files.entries else files.entries.take(RootEntryPreviewCount)
+                shown.forEachIndexed { index, entry ->
                     if (index > 0) GithubDivider()
                     Row(
                         Modifier.fillMaxWidth()
@@ -394,14 +424,11 @@ internal fun RepositoryWebFiles(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppIcon(
-                            if (entry.directory || entry.submodule) Lucide.Folder else Lucide.File,
-                            contentDescription = null,
-                            size = 16.dp,
-                            tint =
-                                if (entry.directory || entry.submodule) FolderBlue
-                                else colors.secondaryContent,
-                            filled = entry.directory || entry.submodule,
+                        MaterialFileIcon(
+                            name = entry.name,
+                            directory = entry.directory || entry.submodule,
+                            path = entry.path,
+                            size = 20.dp,
                         )
                         Text(
                             entry.name,
@@ -416,10 +443,33 @@ internal fun RepositoryWebFiles(
                         }
                     }
                 }
+                if (!showAll && files.entries.size > RootEntryPreviewCount) {
+                    GithubDivider()
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button) { showAll = true }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(
+                            Lucide.ChevronDown,
+                            contentDescription = null,
+                            size = 16.dp,
+                            tint = colors.secondaryContent,
+                        )
+                        Text(
+                            strings.Repository.ViewAllFiles,
+                            color = colors.accent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** The blue github.com draws folders in. */
-private val FolderBlue = androidx.compose.ui.graphics.Color(0xFF54AEFF)
+/** How many root entries the repository page shows before "Show all files". */
+private const val RootEntryPreviewCount = 9

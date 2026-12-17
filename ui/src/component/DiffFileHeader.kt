@@ -10,8 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.yumeyucca.lucide.File
-import io.github.yumeyucca.lucide.Lucide
 import moe.yumeyuka.yumehub.data.api.dto.PullRequestFileDto
 
 @Composable
@@ -31,12 +29,7 @@ internal fun DiffFileHeader(
         systemName = null,
         showTopSeparator = false,
         leading = {
-            AppIcon(
-                Lucide.File,
-                contentDescription = null,
-                size = 16.dp,
-                tint = colors.secondaryContent,
-            )
+            MaterialFileIcon(name = filename, directory = false, size = 18.dp)
         },
         trailing = {
             Row(

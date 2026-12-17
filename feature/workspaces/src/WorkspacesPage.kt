@@ -47,10 +47,10 @@ import moe.yumeyuka.yumehub.data.repository.WorkspaceCommit
 import moe.yumeyuka.yumehub.data.repository.WorkspaceEntry
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.locale.WorkspacesStrings
-import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.CommitSummary
 import moe.yumeyuka.yumehub.ui.component.EmptyScene
 import moe.yumeyuka.yumehub.ui.component.EmptyState
+import moe.yumeyuka.yumehub.ui.component.MaterialFileIcon
 import moe.yumeyuka.yumehub.ui.component.ReadFailureState
 import moe.yumeyuka.yumehub.ui.component.ToolbarActions
 import moe.yumeyuka.yumehub.ui.component.placeholders.CardSizeSpec
@@ -380,11 +380,11 @@ private fun WorkspaceRow(
         detail = updatedAt,
         systemName = null,
         leading = {
-            AppIcon(
-                if (entry.directory) Lucide.Folder else Lucide.File,
-                contentDescription = null,
+            MaterialFileIcon(
+                name = entry.name,
+                directory = entry.directory,
+                path = entry.path,
                 size = 20.dp,
-                tint = GlasmioTheme.colors.content,
             )
         },
         showTopSeparator = showTopSeparator,

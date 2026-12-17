@@ -5,7 +5,11 @@ plugins { id("github.android.compose") }
 
 configure<com.android.build.api.dsl.LibraryExtension> {
     namespace = "moe.yumeyuka.yumehub.ui"
-    sourceSets.getByName("main") { resources.directories += "resources" }
+    sourceSets.getByName("main") {
+        resources.directories += "resources"
+        // Material Icon Theme SVGs and their lookup table (assets/material-icons).
+        assets.directories += "icon-assets"
+    }
 }
 
 configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {

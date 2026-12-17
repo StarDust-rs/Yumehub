@@ -34,6 +34,8 @@ import moe.yumeyuka.yumehub.ui.theme.WorkColors
 internal fun WorkDetailHeader(
     state: CollaborationDetailUiState,
     kind: CollaborationKind,
+    owner: String,
+    name: String,
     onInformation: () -> Unit,
     onLabels: () -> Unit,
     onProjects: () -> Unit,
@@ -52,7 +54,8 @@ internal fun WorkDetailHeader(
             loading = entry == null,
             placeholder = { WorkHeaderPlaceholder() },
         ) {
-            if (entry != null)
+            if (entry != null) Column {
+                WorkDetailContext(entry, owner, name, isPullRequest)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,6 +119,7 @@ internal fun WorkDetailHeader(
                     }
                     if (isPullRequest) WorkHeaderChecks(entry, enabled, onChecks)
                 }
+            }
         }
     }
 }

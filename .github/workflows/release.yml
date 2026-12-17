@@ -222,6 +222,14 @@ jobs:
 
           (cd build/release-artifacts && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
+      - name: Upload R8 mapping
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7.0.2
         with:

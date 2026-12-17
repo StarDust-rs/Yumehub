@@ -27,6 +27,7 @@ import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.data.api.dto.CollaborationItemDto
 import moe.yumeyuka.yumehub.data.api.dto.UserDto
 import moe.yumeyuka.yumehub.data.api.dto.workTarget
+import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.placeholders.AvatarPlaceholder
 import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingCard
@@ -89,9 +90,15 @@ private fun WorkItemContent(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
+            val repository = item.repositoryName?.takeIf { it.count { c -> c == '/' } == 1 }
+            val author = item.user?.login
             Text(
-                listOfNotNull(reference, opened, subIssues, workMergeProgress(write.mergePhase))
-                    .joinToString(" · "),
+                linkedText(
+                    listOfNotNull(reference, opened, subIssues, workMergeProgress(write.mergePhase))
+                        .joinToString(" · "),
+                    repository to repository?.let { "$GithubWebOrigin/$it" },
+                    author to author?.let(::profileUrl),
+                ),
                 style = GlasmioTheme.textStyles.caption1.copy(fontSize = 12.sp, lineHeight = 18.sp),
                 color = colors.secondaryContent,
             )
@@ -137,11 +144,13 @@ internal fun WorkItemHeader(
             user?.avatarUrl,
             user?.login,
             user?.type,
+            modifier = Modifier.openOnClick(user?.login?.let(::profileUrl)),
             size = ActivityAuthorAvatarSize,
         )
         Column(Modifier.weight(1f)) {
             Text(
                 user?.login ?: LocalAppStrings.current.Activity.Unavailable,
+                modifier = Modifier.openOnClick(user?.login?.let(::profileUrl)),
                 style = styles.subheadline,
                 color = colors.content,
                 maxLines = 1,

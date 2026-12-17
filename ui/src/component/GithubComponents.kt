@@ -1,5 +1,7 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,19 +132,24 @@ class GithubTab(
 
 /** Underline navigation used by repository and profile pages; the active tab is marked orange. */
 @Composable
-fun GithubTabRow(tabs: List<GithubTab>, modifier: Modifier = Modifier) {
+fun GithubTabRow(
+    tabs: List<GithubTab>,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = false,
+) {
     val colors = GlasmioTheme.colors
     val border = colors.separator
     Row(
         modifier.fillMaxWidth().drawBehind {
             val y = size.height - 0.5.dp.toPx()
             drawLine(border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-        },
+        }
+            .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         tabs.forEach { tab ->
             Row(
-                Modifier.weight(1f, fill = false)
+                (if (scrollable) Modifier else Modifier.weight(1f, fill = false))
                     .height(44.dp)
                     .clip(GithubCornerShape)
                     .clickable(role = Role.Tab, onClick = tab.onClick)
@@ -159,7 +166,7 @@ fun GithubTabRow(tabs: List<GithubTab>, modifier: Modifier = Modifier) {
             ) {
                 Text(
                     tab.label,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = if (scrollable) Modifier else Modifier.weight(1f, fill = false),
                     color = colors.content,
                     fontSize = 14.sp,
                     fontWeight = if (tab.selected) FontWeight.SemiBold else FontWeight.Normal,

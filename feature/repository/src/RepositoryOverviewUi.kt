@@ -1,5 +1,14 @@
 package moe.yumeyuka.yumehub.feature.repository
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
+import moe.yumeyuka.yumehub.data.repository.RepositoryLanguage
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -248,6 +257,9 @@ internal fun RepositoryWebHeader(
                 lineHeight = 24.sp,
             )
         }
+        overview?.topics?.takeIf { it.isNotEmpty() }?.let { topics ->
+            RepositoryTopics(topics) { open("$GithubWebOrigin/topics/$it") }
+        }
         Column(
             Modifier.padding(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -273,12 +285,116 @@ internal fun RepositoryWebHeader(
             AboutRow(Lucide.BookOpen, strings.Readme, onClick = onOpenReadme)
             overview?.license?.let { AboutRow(Lucide.Scale, it, onClick = onOpenLicense) }
             AboutRow(Lucide.Activity, strings.Activity) { onExternal("activity") }
-            if (stars != null) AboutRow(Lucide.Star, "${compactCount(stars)} ${strings.Stars}")
+            if (stars != null)
+                AboutRow(Lucide.Star, "${compactCount(stars)} ${strings.Stars}") {
+                    openActivity("stargazers")
+                }
             if (overview != null)
-                AboutRow(Lucide.Eye, "${compactCount(overview.watchers)} ${strings.Watchers}")
-            if (forks != null) AboutRow(Lucide.BookCopy, "${compactCount(forks)} ${strings.Forks}")
+                AboutRow(Lucide.Eye, "${compactCount(overview.watchers)} ${strings.Watchers}") {
+                    openActivity("watchers")
+                }
+            if (forks != null)
+                AboutRow(Lucide.BookCopy, "${compactCount(forks)} ${strings.Forks}") {
+                    openActivity("forks")
+                }
+            overview?.commits?.let {
+                AboutRow(Lucide.GitCommitHorizontal, "${compactCount(it)} ${strings.Commits}") {
+                    openActivity("commits")
+                }
+            }
+            overview?.latestRelease?.let { release ->
+                val notifications = LocalAppStrings.current.Notifications
+                val age = formatRelativeTime(release.publishedAt, notifications)
+                AboutRow(
+                    Lucide.Tag,
+                    listOfNotNull("${strings.LatestRelease}: ${release.tag}", age)
+                        .joinToString(" · "),
+                    strong = true,
+                ) {
+                    open(release.url)
+                }
+            }
         }
+        overview?.languages?.takeIf { it.isNotEmpty() }?.let { RepositoryLanguages(it) }
         GithubDivider(Modifier.padding(top = 16.dp))
+    }
+}
+
+/** The blue topic pills under the description. */
+@Composable
+private fun RepositoryTopics(topics: List<String>, onTopic: (String) -> Unit) {
+    val accent = GlasmioTheme.colors.accent
+    FlowRow(
+        Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        topics.forEach { topic ->
+            Text(
+                topic,
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(accent.copy(alpha = 0.12f))
+                        .clickable(role = Role.Button) { onTopic(topic) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+/** github.com's language bar and legend. */
+@Composable
+private fun RepositoryLanguages(languages: List<RepositoryLanguage>) {
+    val colors = GlasmioTheme.colors
+    val shades =
+        remember(languages) {
+            languages.map { language ->
+                language.color
+                    ?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                    ?: Color.Gray
+            }
+        }
+    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            LocalAppStrings.current.Repository.Languages,
+            color = colors.content,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+            Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            languages.forEachIndexed { index, language ->
+                Box(
+                    Modifier.weight(language.share.coerceAtLeast(0.005f))
+                        .fillMaxHeight()
+                        .background(shades[index]),
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            languages.forEachIndexed { index, language ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(shades[index]))
+                    Text(language.name, color = colors.content, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${(language.share * 1000).roundToInt() / 10f}%",
+                        color = colors.secondaryContent,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -410,7 +526,7 @@ internal fun RepositoryWebFiles(
                     GithubDivider()
                 }
                 // github.com lists the first nine entries and folds the rest behind "Show all files".
-                var showAll by remember(files) { mutableStateOf(false) }
+                var showAll by rememberSaveable(currentRef) { mutableStateOf(false) }
                 val shown =
                     if (showAll) files.entries else files.entries.take(RootEntryPreviewCount)
                 shown.forEachIndexed { index, entry ->

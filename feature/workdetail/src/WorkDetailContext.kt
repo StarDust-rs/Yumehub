@@ -93,14 +93,6 @@ internal fun WorkDetailContext(
                     BranchChip(base, "$GithubWebOrigin/$owner/$name/tree/$base")
                     Text("←", color = colors.secondaryContent, fontSize = 14.sp)
                     BranchChip(head, null)
-                    entry.commitCount?.let {
-                        Text(
-                            LocalAppStrings.current.WorkDetail.CommitCount(it),
-                            color = colors.secondaryContent,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                        )
-                    }
                 }
             }
         }

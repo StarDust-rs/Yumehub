@@ -175,6 +175,8 @@ fun WorkDetailPage(
                     onIssueMetadata = { panel ->
                         if (host.navigationEnabled) issueEditor.open(panel)
                     },
+                    onOpenCommits = { if (host.navigationEnabled) onOpenCommits() },
+                    onOpenFiles = { if (host.navigationEnabled) onOpenFiles() },
                 )
         },
         actions = {
@@ -224,8 +226,6 @@ fun WorkDetailPage(
             timeline,
             activityGroups,
             viewModel,
-            onOpenFiles = onOpenFiles,
-            onOpenCommits = onOpenCommits,
             onOpenCommitGroup = onOpenCommitGroup,
             onOpenCommit = onOpenCommit,
             onStatus = { if (host.navigationEnabled) viewModel.showStatusPanel(it) },

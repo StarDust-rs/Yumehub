@@ -18,12 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -42,6 +39,8 @@ import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.AppListRowDefaults
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
 import moe.yumeyuka.yumehub.ui.component.githubCard
+import moe.yumeyuka.yumehub.ui.component.linkedText
+import moe.yumeyuka.yumehub.ui.component.profileUrl
 import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
@@ -150,6 +149,7 @@ internal fun WorkActivityCard(
                     TimelineCompactActivityRow(
                         title = strings.WorkDetail.TimelineCommitsPushed(author, entries.size),
                         showTopSeparator = false,
+                        author = first.value.login,
                         leading = { ActivityIcon(Lucide.GitCommitHorizontal) },
                         onClick = {
                             onOpenCommitGroup(
@@ -182,6 +182,7 @@ private fun ReviewActivityRow(
     TimelineCompactActivityRow(
         title = summary,
         showTopSeparator = showTopSeparator,
+        author = review.user?.login,
         leading = { ActivityIcon(reviewIcon(review.state), reviewTint(review.state)) },
         onClick =
             if (review.state == "APPROVED") commitActivityLink(review.commitUrl, onOpenCommit)
@@ -220,6 +221,7 @@ private fun TimelineCompactActivityRow(
     leading: @Composable () -> Unit,
     onClick: (() -> Unit)?,
     trailing: (@Composable () -> Unit)? = null,
+    author: String? = null,
 ) {
     TimelineActivityRow(
         showTopSeparator = showTopSeparator,
@@ -228,7 +230,7 @@ private fun TimelineCompactActivityRow(
         trailing = trailing,
     ) { modifier ->
         Text(
-            title,
+            linkedText(title, author to author?.let(::profileUrl)),
             modifier = modifier,
             textAlign = timelineTextAlignment(),
             style = GlasmioTheme.textStyles.footnote,
@@ -299,20 +301,15 @@ private fun TimelineEventRow(
     val author = item.actor?.takeIf(String::isNotBlank)
     val text =
         remember(item, strings, author) {
-            buildAnnotatedString {
-                if (author != null) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(author) }
-                    append(" ")
-                }
-                append(strings.TimelineEvent(item.kind.name, item.subject, null))
-            }
+            listOfNotNull(author, strings.TimelineEvent(item.kind.name, item.subject, null))
+                .joinToString(" ")
         }
     TimelineActivityRow(
         showTopSeparator = showTopSeparator,
         leading = { ActivityIcon(eventIcon(item.kind), eventTint(item)) },
     ) { modifier ->
         Text(
-            text = text,
+            text = linkedText(text, author to author?.let(::profileUrl)),
             modifier = modifier,
             textAlign = timelineTextAlignment(),
             style = GlasmioTheme.textStyles.footnote,

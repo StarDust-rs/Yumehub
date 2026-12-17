@@ -1,5 +1,10 @@
 package moe.yumeyuka.yumehub.ui.component
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,4 +52,33 @@ fun GithubLinkText(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/**
+ * [text] with each name in [links] (name to url, in reading order) tappable on its own, like the
+ * author and repository inside a github.com list row.
+ */
+@Composable
+fun linkedText(text: String, vararg links: Pair<String?, String?>): AnnotatedString {
+    val open = rememberPageLinkHandler()
+    return buildAnnotatedString {
+        append(text)
+        var from = 0
+        for ((name, url) in links) {
+            if (name.isNullOrEmpty() || url == null) continue
+            val start = text.indexOf(name, from)
+            if (start < 0) continue
+            from = start + name.length
+            addLink(
+                LinkAnnotation.Clickable(
+                    url,
+                    TextLinkStyles(SpanStyle(fontWeight = FontWeight.SemiBold)),
+                ) {
+                    open(url)
+                },
+                start,
+                from,
+            )
+        }
+    }
 }

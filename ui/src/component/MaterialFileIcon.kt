@@ -2,7 +2,10 @@ package moe.yumeyuka.yumehub.ui.component
 
 import android.content.Context
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -10,6 +13,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.panpf.sketch.AsyncImage
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * File and folder icons from the Material Icon Theme (MIT, https://github.com/material-extensions/vscode-material-icon-theme),
@@ -27,7 +32,7 @@ private class MaterialIconTables(
     val defaultFolder: String,
 )
 
-private var cachedTables: MaterialIconTables? = null
+@Volatile private var cachedTables: MaterialIconTables? = null
 
 private fun materialIconTables(context: Context): MaterialIconTables =
     cachedTables
@@ -96,10 +101,19 @@ fun MaterialFileIcon(
 ) {
     val context = LocalContext.current
     val light = !GlasmioTheme.colors.isDark
+    val tables by
+        produceState(cachedTables) {
+            if (value == null)
+                value = withContext(Dispatchers.IO) { materialIconTables(context) }
+        }
+    val loaded = tables
+    if (loaded == null) {
+        Spacer(modifier.size(size))
+        return
+    }
     val icon =
-        remember(name, directory, path, light) {
-            val tables = materialIconTables(context)
-            if (directory) tables.folderIcon(path ?: name, light) else tables.fileIcon(name, light)
+        remember(loaded, name, directory, path, light) {
+            if (directory) loaded.folderIcon(path ?: name, light) else loaded.fileIcon(name, light)
         }
     AsyncImage(
         uri = "file:///android_asset/material-icons/$icon.svg",

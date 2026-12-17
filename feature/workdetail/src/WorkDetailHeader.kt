@@ -1,5 +1,9 @@
 package moe.yumeyuka.yumehub.feature.workdetail
 
+import moe.yumeyuka.yumehub.ui.component.diffColors
+import moe.yumeyuka.yumehub.ui.component.GithubTabRow
+import moe.yumeyuka.yumehub.ui.component.GithubTab
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import moe.yumeyuka.yumehub.ui.component.githubCard
 import androidx.compose.foundation.layout.Column
@@ -42,6 +46,8 @@ internal fun WorkDetailHeader(
     onReviewers: () -> Unit,
     onChecks: () -> Unit,
     onIssueMetadata: (IssueMetadataPanel) -> Unit,
+    onOpenCommits: () -> Unit,
+    onOpenFiles: () -> Unit,
 ) {
     val entry = state.item
     val enabled = !state.submitting || state.sendingInBackground
@@ -119,7 +125,41 @@ internal fun WorkDetailHeader(
                     }
                     if (isPullRequest) WorkHeaderChecks(entry, enabled, onChecks)
                 }
+                if (isPullRequest) PullRequestTabs(entry, onOpenCommits, onChecks, onOpenFiles)
             }
+        }
+    }
+}
+
+/** github.com's Conversation / Commits / Checks / Files changed tabs, with the diff size below. */
+@Composable
+private fun PullRequestTabs(
+    entry: CollaborationItemDto,
+    onOpenCommits: () -> Unit,
+    onChecks: () -> Unit,
+    onOpenFiles: () -> Unit,
+) {
+    val strings = LocalAppStrings.current.WorkDetail
+    GithubTabRow(
+        listOf(
+            GithubTab(strings.Conversation, selected = true) {},
+            GithubTab(strings.Commits, count = entry.commitCount?.toString(), onClick = onOpenCommits),
+            GithubTab(strings.Checks, onClick = onChecks),
+            GithubTab(strings.Files, count = entry.changedFiles?.toString(), onClick = onOpenFiles),
+        ),
+        modifier = Modifier.padding(horizontal = 4.dp),
+        scrollable = true,
+    )
+    val additions = entry.additions
+    val deletions = entry.deletions
+    if (additions != null && deletions != null) {
+        val diff = diffColors(GlasmioTheme.colors.isDark)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            Text("+$additions", color = diff.additionForeground, style = GlasmioTheme.textStyles.footnote)
+            Text("−$deletions", color = diff.deletionForeground, style = GlasmioTheme.textStyles.footnote)
         }
     }
 }

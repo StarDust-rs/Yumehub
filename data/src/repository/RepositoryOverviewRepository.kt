@@ -47,6 +47,11 @@ data class DashboardPinsSnapshot(
     val repositories: List<RepositoryDto>,
 )
 
+@Serializable data class RepositoryLanguage(val name: String, val color: String?, val share: Float)
+
+@Serializable
+data class RepositoryReleaseSummary(val tag: String, val url: String, val publishedAt: String?)
+
 @Serializable
 data class RepositoryOverview(
     val id: String,
@@ -71,6 +76,10 @@ data class RepositoryOverview(
     val homepage: String? = null,
     val forkParent: ForkParent? = null,
     val subscriptionTypes: Set<String> = emptySet(),
+    val languages: List<RepositoryLanguage> = emptyList(),
+    val topics: List<String> = emptyList(),
+    val latestRelease: RepositoryReleaseSummary? = null,
+    val commits: Int? = null,
 ) {
     val canEditDescription: Boolean
         get() = permission == "ADMIN" && !archived
@@ -79,7 +88,7 @@ data class RepositoryOverview(
 internal fun CachedDataRepository.overviewResource(account: String, owner: String, name: String) =
     resource(
         account,
-        "repository-home-v4:${owner.lowercase(Locale.ROOT)}/${name.lowercase(Locale.ROOT)}",
+        "repository-home-v5:${owner.lowercase(Locale.ROOT)}/${name.lowercase(Locale.ROOT)}",
         RepositoryOverview.serializer(),
         tags = setOf(repositoryCacheTag(owner, name)),
     )
@@ -504,7 +513,39 @@ internal fun parseRepositoryOverview(node: JsonObject): RepositoryOverview =
             (node["licenseInfo"] as? JsonObject)?.let {
                 it.text("spdxId")?.takeUnless { id -> id == "NOASSERTION" } ?: it.text("name")
             },
+        languages = node.languageShares(),
+        topics =
+            node.child("repositoryTopics")?.items("nodes").orEmpty().mapNotNull {
+                it.child("topic")?.text("name")
+            },
+        latestRelease =
+            node.child("latestRelease")?.let {
+                val tag = it.text("tagName") ?: return@let null
+                val url = it.text("url") ?: return@let null
+                RepositoryReleaseSummary(tag, url, it.text("publishedAt"))
+            },
+        commits =
+            (node.child("defaultBranchRef")?.child("target")?.child("history")?.get("totalCount")
+                    as? JsonPrimitive)
+                ?.intOrNull,
     )
+
+private fun JsonObject.child(key: String) = this[key] as? JsonObject
+
+private fun JsonObject.items(key: String) =
+    (this[key] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+
+private fun JsonObject.languageShares(): List<RepositoryLanguage> {
+    val languages = child("languages") ?: return emptyList()
+    val total = (languages["totalSize"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+        ?: return emptyList()
+    return languages.items("edges").mapNotNull { edge ->
+        val size = (edge["size"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+        val language = edge.child("node") ?: return@mapNotNull null
+        val name = language.text("name") ?: return@mapNotNull null
+        RepositoryLanguage(name, language.text("color"), size.toFloat() / total)
+    }
+}
 
 class RepositoryOverviewException : Exception("Repository operation failed")
 
@@ -580,6 +621,10 @@ query RepositoryHome(${'$'}owner: String!, ${'$'}name: String!) {
     workflows(first: 1, orderBy: {field: NAME, direction: ASC}) { nodes { id } }
     contributors(first: 1) { nodes { id } }
     licenseInfo { spdxId name }
+    languages(first: 6, orderBy: {field: SIZE, direction: DESC}) { totalSize edges { size node { name color } } }
+    repositoryTopics(first: 12) { nodes { topic { name } } }
+    latestRelease { tagName url publishedAt }
+    defaultBranchRef { target { ... on Commit { history { totalCount } } } }
   }
 }
 """

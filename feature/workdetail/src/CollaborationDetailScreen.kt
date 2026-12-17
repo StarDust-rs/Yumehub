@@ -35,8 +35,6 @@ internal fun LazyListScope.CollaborationDetailScreen(
     timeline: ThreadWindowState<WorkTimelineEntry>,
     activityGroups: List<List<WorkTimelineEntry>>,
     viewModel: CollaborationDetailViewModel,
-    onOpenFiles: () -> Unit,
-    onOpenCommits: () -> Unit,
     onOpenCommitGroup: (List<RepositoryActivityEntry>) -> Unit,
     onOpenCommit: (String) -> Unit,
     onStatus: (WorkStatusPanel) -> Unit,
@@ -106,8 +104,6 @@ internal fun LazyListScope.CollaborationDetailScreen(
                 item = entry,
                 enabled = host.navigationEnabled,
                 onStatus = onStatus,
-                onOpenFiles = { if (host.navigationEnabled) onOpenFiles() },
-                onOpenCommits = { if (host.navigationEnabled) onOpenCommits() },
             )
         }
     }

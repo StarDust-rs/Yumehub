@@ -199,10 +199,12 @@ jobs:
             esac
             # The APK must declare the same minimum Android version as the version catalog.
             expected_min="$(sed -n 's/^androidMinSdk = "\([0-9]*\)"/\1/p' gradle/libs.versions.toml)"
-            apk_min="$("${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/aapt2" dump badging "$apk" | sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p")"
+            sdk_lines="$("${ANDROID_SDK_ROOT}/build-tools/${BUILD_TOOLS}/aapt2" dump badging "$apk" | grep -iE "sdkversion" || true)"
+            # aapt2 prints the minimum as sdkVersion (older tools) or minSdkVersion (newer ones).
+            apk_min="$(printf '%s\n' "${sdk_lines}" | sed -nE "s/^(min)?[sS]dkVersion:'([0-9]+)'.*/\2/p" | head -n1)"
             echo "minSdk: apk=${apk_min} catalog=${expected_min}"
             if [ -z "${expected_min}" ] || [ "${apk_min}" != "${expected_min}" ]; then
-              echo "::error::APK minSdk (${apk_min}) does not match androidMinSdk (${expected_min})"; exit 1
+              echo "::error::APK minSdk (${apk_min}) does not match androidMinSdk (${expected_min}); badging says: $(printf '%s' "${sdk_lines}" | tr '\n' ' ')"; exit 1
             fi
             out_name="Yumehub-${TAG}-arm64-v8a.apk"
             if [ "$count" -gt 1 ]; then

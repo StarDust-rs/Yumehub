@@ -6,6 +6,8 @@ import androidx.compose.runtime.remember
 import moe.yumeyuka.yumehub.core.model.CollaborationKind
 import moe.yumeyuka.yumehub.core.model.WorkTarget
 import moe.yumeyuka.yumehub.data.api.dto.*
+import moe.yumeyuka.yumehub.data.repository.GithubReactionContent
+import moe.yumeyuka.yumehub.data.repository.GithubReactionUpdates
 import moe.yumeyuka.yumehub.ui.component.*
 import moe.yumeyuka.yumehub.ui.component.placeholders.FeedActivityPlaceholder
 
@@ -16,6 +18,8 @@ internal fun LazyListScope.FeedScreen(
     openUri: (String) -> Unit,
     onRetry: (FeedEventDto) -> Unit,
     onToggle: (FeedEventDto) -> Unit,
+    reactionUpdates: GithubReactionUpdates?,
+    onReact: (FeedEventDto, GithubReactionContent, Boolean) -> Unit,
     onOpenRepository: (RepositoryDto) -> Unit,
     onOpenWork: (WorkTarget) -> Unit,
     onOpenUser: (UserDto) -> Unit,
@@ -57,6 +61,14 @@ internal fun LazyListScope.FeedScreen(
                 user != null -> ({ onOpenUser(user) })
                 else -> null
             }
-        FeedActivity(event, state, { onRetry(event) }, { onToggle(event) }, open)
+        FeedActivity(
+            event,
+            state,
+            { onRetry(event) },
+            { onToggle(event) },
+            open,
+            reactionUpdates,
+            { content, reacted -> onReact(event, content, reacted) },
+        )
     }
 }

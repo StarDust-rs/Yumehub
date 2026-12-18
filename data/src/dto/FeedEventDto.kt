@@ -3,6 +3,7 @@ package moe.yumeyuka.yumehub.data.api.dto
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import moe.yumeyuka.yumehub.data.repository.GithubReactionGroup
 
 @Serializable
 data class FeedEventDto(
@@ -60,7 +61,14 @@ data class FeedWorkDto(
     @SerialName("pull_request") val pullRequest: JsonObject? = null,
     @SerialName("merged_at") val mergedAt: String? = null,
     @SerialName("html_url") val htmlUrl: String? = null,
+    val id: String? = null,
+    val bodyHtml: String? = null,
+    val category: FeedCategoryDto? = null,
+    val reactions: List<GithubReactionGroup> = emptyList(),
+    val viewerCanReact: Boolean = false,
 )
+
+@Serializable data class FeedCategoryDto(val name: String, val emoji: String? = null)
 
 @Serializable
 data class FeedReleaseDto(
@@ -70,4 +78,8 @@ data class FeedReleaseDto(
     val usesCustomOpenGraphImage: Boolean = false,
     val body: String? = null,
     @SerialName("html_url") val htmlUrl: String? = null,
+    val id: String? = null,
+    val bodyHtml: String? = null,
+    val reactions: List<GithubReactionGroup> = emptyList(),
+    val viewerCanReact: Boolean = false,
 )

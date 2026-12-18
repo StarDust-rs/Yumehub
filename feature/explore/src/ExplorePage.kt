@@ -52,6 +52,7 @@ fun ExplorePage(
     val session by feed.session.collectAsStateWithLifecycle()
     val options = feed.options.collectAsStateWithLifecycle().value
     val login = session?.login
+    val reactionUpdates = remember(feed, login) { login?.let(feed::reactionUpdates) }
     val filters = options?.filters.orEmpty()
     val settingsFailed by feed.settingsFailed.collectAsStateWithLifecycle()
     val feedKey = remember(options) { options?.let { feedPagingKey(it.filters, it.sort) } }
@@ -146,6 +147,8 @@ fun ExplorePage(
                 openUri = openUri,
                 onRetry = feed::retry,
                 onToggle = feed::toggle,
+                reactionUpdates = reactionUpdates,
+                onReact = feed::toggleReaction,
                 onOpenRepository = onOpenRepository,
                 onOpenWork = onOpenWork,
                 onOpenUser = onOpenUser,

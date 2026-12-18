@@ -31,8 +31,13 @@ import moe.yumeyuka.yumehub.data.cache.WritePhase
 import moe.yumeyuka.yumehub.data.cache.relationshipCacheTag
 import moe.yumeyuka.yumehub.data.cache.repositoryCacheTag
 import moe.yumeyuka.yumehub.data.repository.DashboardFeedRepository
+import moe.yumeyuka.yumehub.data.repository.GithubReactionContent
+import moe.yumeyuka.yumehub.data.repository.GithubReactionGroup
+import moe.yumeyuka.yumehub.data.repository.GithubReactionUpdate
+import moe.yumeyuka.yumehub.data.repository.GithubReactionUpdates
 import moe.yumeyuka.yumehub.data.repository.PagingRepository
 import moe.yumeyuka.yumehub.data.repository.RepositoryContentRepository
+import moe.yumeyuka.yumehub.data.repository.withToggledReaction
 import moe.yumeyuka.yumehub.data.storage.mmkv.SettingsStore
 import moe.yumeyuka.yumehub.locale.CurrentAppStrings
 import moe.yumeyuka.yumehub.ui.component.FeedCardState
@@ -45,6 +50,10 @@ internal fun FeedEventDto.cardKey(): String? =
             ?.login
             ?.takeIf { type == "FollowEvent" || type == "FollowRecommendationEvent" }
             ?.let { "user:$it" } ?: repo?.name?.let { "repo:$it" }
+
+private fun FeedEventDto.reactionSubject(): Pair<String, List<GithubReactionGroup>>? =
+    payload.release?.let { release -> release.id?.let { it to release.reactions } }
+        ?: payload.discussion?.let { post -> post.id?.let { it to post.reactions } }
 
 internal class FeedViewModel(
     auth: AuthRepository,
@@ -75,6 +84,31 @@ internal class FeedViewModel(
 
     fun cardState(key: String): State<FeedCardState?> =
         mutableCards.getOrPut(key) { mutableStateOf(null) }
+
+    fun reactionUpdates(login: String): GithubReactionUpdates = dashboard.reactionUpdates(login)
+
+    /** 先乐观更新，再用服务器返回的分组确认；失败时回到提交前的显示。 */
+    fun toggleReaction(event: FeedEventDto, content: GithubReactionContent, reacted: Boolean) {
+        val login = account ?: return
+        val (id, source) = event.reactionSubject() ?: return
+        val updates = dashboard.reactionUpdates(login)
+        val previous = updates.current(id, source)
+        if (previous?.pending == true) return
+        val shown = previous?.reactions ?: source
+        if (shown.any { it.content == content && it.viewerReacted } != reacted) return
+        updates.set(id, GithubReactionUpdate(source, shown.withToggledReaction(content), true))
+        viewModelScope.launch {
+            try {
+                val confirmed = dashboard.toggleReaction(login, id, content, reacted)
+                updates.set(id, GithubReactionUpdate(source, confirmed, false))
+            } catch (error: CancellationException) {
+                updates.set(id, previous)
+                throw error
+            } catch (_: Exception) {
+                updates.set(id, previous)
+            }
+        }
+    }
 
     fun eventsFor(login: String?, options: FeedOptions?): Flow<PagingData<FeedEventDto>> =
         if (login == null || options == null || options.filters.isEmpty())

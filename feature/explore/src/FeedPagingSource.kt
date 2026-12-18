@@ -21,7 +21,7 @@ import moe.yumeyuka.yumehub.data.repository.defaultPagingConfig
 import moe.yumeyuka.yumehub.data.storage.mmkv.PagingSnapshotPage
 
 internal fun feedPagingKey(filters: Set<FeedFilter>, sort: FeedSort): String =
-    "dashboard-feed:v5:${sort.name}:${filters.toSet().map { it.name }.sorted().joinToString(",")}:size=25"
+    "dashboard-feed:v6:${sort.name}:${filters.toSet().map { it.name }.sorted().joinToString(",")}:size=25"
 
 internal fun feedPager(
     api: DashboardFeedRepository,

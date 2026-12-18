@@ -29,6 +29,8 @@ import io.github.neoruaa.glasmio.ui.*
 import io.github.yumeyucca.lucide.*
 import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
 import moe.yumeyuka.yumehub.data.api.dto.*
+import moe.yumeyuka.yumehub.data.repository.GithubReactionContent
+import moe.yumeyuka.yumehub.data.repository.GithubReactionUpdates
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
 import moe.yumeyuka.yumehub.ui.component.placeholders.AnimatedCardField
 import moe.yumeyuka.yumehub.ui.theme.ActivityColors
@@ -48,22 +50,30 @@ fun FeedActivity(
     onRetry: () -> Unit,
     onToggle: () -> Unit,
     onOpen: (() -> Unit)?,
+    reactionUpdates: GithubReactionUpdates?,
+    onReact: (GithubReactionContent, Boolean) -> Unit,
 ) {
     val colors = GlasmioTheme.colors
     val styles = GlasmioTheme.textStyles
     val strings = LocalAppStrings.current
-    val activityLabel = event.activityLabel()
     val actor = event.actor
+    val release = event.payload.release
+    val discussion = event.payload.discussion
+    // github.com 的发布与讨论卡片以仓库为主语，头像也是仓库所有者而不是触发者。
+    val repoFirst = release != null || discussion != null
+    val repository = state?.repository ?: event.repositoryDetails
+    val repoName = repository?.fullName ?: event.repo?.name
+    val activityLabel = if (repoFirst) "" else event.activityLabel()
     val recommended =
         event.type == "FollowRecommendationEvent" || event.type == "RepositoryRecommendationEvent"
     val activityColor =
         when {
             recommended -> ActivityColors.neutral
-            event.type == "FollowEvent" -> ActivityColors.accent
-            event.type == "ReleaseEvent" ||
-                event.type == "IssuesEvent" ||
-                event.type == "DiscussionEvent" -> ActivityColors.success
-            event.type.startsWith("PullRequest") || event.type == "ForkEvent" -> ActivityColors.done
+            event.type == "FollowEvent" || event.type == "ReleaseEvent" -> ActivityColors.accent
+            event.type == "IssuesEvent" -> ActivityColors.success
+            event.type.startsWith("PullRequest") ||
+                event.type == "ForkEvent" ||
+                event.type == "DiscussionEvent" -> ActivityColors.done
             event.type == "WatchEvent" -> ActivityColors.starred
             event.type == "PublicEvent" || event.type == "MemberEvent" -> ActivityColors.severe
             event.type == "CreateEvent" -> ActivityColors.accent
@@ -109,10 +119,26 @@ fun FeedActivity(
                         }
                     },
                 ) {
+                    val owner = repository?.owner
                     UserAvatar(
-                        url = if (recommended) GithubRecommendationAvatar else actor?.avatarUrl,
-                        login = if (recommended) GithubRecommendationActor else actor?.login,
-                        type = if (recommended) null else actor?.type,
+                        url =
+                            when {
+                                recommended -> GithubRecommendationAvatar
+                                repoFirst -> owner?.avatarUrl
+                                else -> actor?.avatarUrl
+                            },
+                        login =
+                            when {
+                                recommended -> GithubRecommendationActor
+                                repoFirst -> owner?.login ?: repoName?.substringBefore('/')
+                                else -> actor?.login
+                            },
+                        type =
+                            when {
+                                recommended -> null
+                                repoFirst -> owner?.type
+                                else -> actor?.type
+                            },
                         size = avatarSize,
                     )
                 }
@@ -131,22 +157,63 @@ fun FeedActivity(
                     )
                 }
             }
+            val relativeTime =
+                remember(event.createdAt, strings.Notifications) {
+                    formatRelativeTime(event.createdAt, strings.Notifications)
+                }
+            val inlineTime = discussion != null
             val headerText =
-                remember(actor?.login, activityLabel, colors.content) {
+                remember(
+                    event,
+                    repoName,
+                    activityLabel,
+                    relativeTime,
+                    strings.Explore,
+                    colors.content,
+                ) {
+                    val strong =
+                        SpanStyle(
+                            color = colors.content,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     buildAnnotatedString {
-                        actor?.login?.takeIf(String::isNotBlank)?.let { login ->
-                            withStyle(
-                                SpanStyle(
-                                    color = colors.content,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            ) {
-                                append(login)
+                        when {
+                            discussion != null -> {
+                                withStyle(strong) { append(repoName.orEmpty()) }
+                                append(" ${strings.Explore.PostedDiscussionIn}")
+                                discussion.category?.let { category ->
+                                    append(" ")
+                                    withStyle(SpanStyle(color = colors.content)) {
+                                        category.emoji
+                                            ?.takeIf(String::isNotBlank)
+                                            ?.let { append("$it ") }
+                                        append(category.name)
+                                    }
+                                }
+                                (discussion.author ?: actor)
+                                    ?.takeIf { !it.login.isNullOrBlank() }
+                                    ?.let { author ->
+                                        append(" ${strings.Explore.DiscussionFrom} ")
+                                        withStyle(strong) { append(author.login.orEmpty()) }
+                                        author.name
+                                            ?.takeIf { it.isNotBlank() && it != author.login }
+                                            ?.let { append(" ($it)") }
+                                    }
+                                relativeTime?.let { append(" $it") }
                             }
-                            append(" ")
+                            release != null -> {
+                                withStyle(strong) { append(repoName.orEmpty()) }
+                                append(" ${strings.Explore.Released}")
+                            }
+                            else -> {
+                                actor?.login?.takeIf(String::isNotBlank)?.let { login ->
+                                    withStyle(strong) { append(login) }
+                                    append(" ")
+                                }
+                                append(activityLabel)
+                            }
                         }
-                        append(activityLabel)
                     }
                 }
             val headerStyle =
@@ -158,19 +225,15 @@ fun FeedActivity(
                         lineHeightStyle = FeedLineHeightStyle,
                     )
                 }
-            val relativeTime =
-                remember(event.createdAt, strings.Notifications) {
-                    formatRelativeTime(event.createdAt, strings.Notifications)
-                }
             Column(Modifier.weight(1f)) {
                 Text(
                     headerText,
                     style = headerStyle,
                     color = colors.secondaryContent,
-                    maxLines = 2,
+                    maxLines = if (repoFirst) 4 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                relativeTime?.let { time ->
+                relativeTime?.takeUnless { inlineTime }?.let { time ->
                     Text(
                         time,
                         style = styles.footnote.copy(fontSize = 12.sp, lineHeight = 16.sp),
@@ -182,9 +245,9 @@ fun FeedActivity(
         }
         CompositionLocalProvider(LocalActivityCardBordered provides false) {
         when {
-            event.workItem() != null -> FeedWorkCard(event, state, onOpen)
-            event.payload.release != null ->
-                FeedReleaseCard(event, state?.repository ?: event.repositoryDetails, onOpen)
+            event.workItem() != null ->
+                FeedWorkCard(event, state, onOpen, reactionUpdates, onReact)
+            release != null -> FeedReleaseCard(event, repository, onOpen, reactionUpdates, onReact)
             state?.repository != null ->
                 RepositoryRow(
                     repository = state.repository,
@@ -395,7 +458,6 @@ private fun FeedEventDto.activityLabel(): String {
     val name = repo?.name.orEmpty()
     val strings = LocalAppStrings.current.Explore
     return when (type) {
-        "DiscussionEvent" -> strings.CreatedDiscussion(name)
         "FollowRecommendationEvent" -> strings.RecommendedUser(payload.target?.login.orEmpty())
         "RepositoryRecommendationEvent" -> strings.RecommendedRepository(name)
         else ->

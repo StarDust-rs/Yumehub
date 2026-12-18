@@ -31,6 +31,16 @@ class DashboardFeedRepository(
     fun trackStar(account: String, slug: String, row: RepositoryDto?) =
         cache.starredRows(account).track(slug, row)
 
+    fun reactionUpdates(account: String): GithubReactionUpdates = cache.reactionUpdates(account)
+
+    suspend fun toggleReaction(
+        account: String,
+        subjectId: String,
+        content: GithubReactionContent,
+        reacted: Boolean,
+    ): List<GithubReactionGroup> =
+        GithubGraphQlSession(api, tokens, account).toggleGithubReaction(subjectId, content, reacted)
+
     fun effectiveFilters(account: String) = pages(account).filters
 
     fun filterCommand(account: String) = mutations(account).observeCommand(pages(account).filterKey)
@@ -450,10 +460,14 @@ internal fun dashboardFeedEvent(node: JsonObject): FeedEventDto? {
                             name = it.text("name"),
                             tagName = it.text("tagName"),
                             htmlUrl = it.text("url"),
+                            id = it.text("id"),
                             body =
                                 it.text("shortDescriptionHTML")?.let { html ->
                                     Jsoup.parseBodyFragment(html).body().text()
                                 },
+                            bodyHtml = it.text("shortDescriptionHTML")?.feedPreviewHtml(),
+                            reactions = it.feedReactions(),
+                            viewerCanReact = it.flag("viewerCanReact") == true,
                             socialPreviewImageUrl = it.obj("repository")?.text("openGraphImageUrl"),
                             usesCustomOpenGraphImage =
                                 it.obj("repository")?.flag("usesCustomOpenGraphImage") == true,
@@ -511,7 +525,50 @@ private fun JsonObject.work(merged: Boolean = false) =
         merged = merged,
         draft = flag("isDraft") ?: false,
         htmlUrl = text("url"),
+        id = text("id"),
+        bodyHtml = text("bodyHTML")?.feedPreviewHtml(),
+        category =
+            obj("category")?.let { category ->
+                category.text("name")?.let { name ->
+                    FeedCategoryDto(
+                        name,
+                        category.text("emojiHTML")?.let { Jsoup.parseBodyFragment(it).text() },
+                    )
+                }
+            },
+        reactions = feedReactions(),
+        viewerCanReact = flag("viewerCanReact") == true,
     )
+
+/** 只有请求了 reactionGroups 的节点（发布、讨论）才带反应；缺失或异常时按无反应显示。 */
+private fun JsonObject.feedReactions(): List<GithubReactionGroup> =
+    if (this["reactionGroups"] is JsonArray) {
+        try {
+            reactionGroups()
+        } catch (_: GithubPageException) {
+            emptyList()
+        }
+    } else emptyList()
+
+/** 预览 HTML 只保留前几个顶层块，避免整篇讨论进入分页缓存；按块截断不会切断标记。 */
+private fun String.feedPreviewHtml(): String? {
+    val document = Jsoup.parseBodyFragment(this)
+    // 紧凑输出，避免美化换行在行内元素之间引入多余空白。
+    document.outputSettings().prettyPrint(false)
+    val blocks = document.body().children()
+    if (blocks.isEmpty()) return null
+    var length = 0
+    return blocks
+        .takeWhile { block ->
+            val html = block.outerHtml()
+            val keep = length == 0 || length + html.length <= FeedPreviewHtmlLimit
+            length += html.length
+            keep
+        }
+        .joinToString("") { it.outerHtml() }
+}
+
+private const val FeedPreviewHtmlLimit = 4000
 
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
 

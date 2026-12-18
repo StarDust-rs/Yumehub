@@ -10,6 +10,7 @@ configure<com.android.build.api.dsl.LibraryExtension> {
         // Material Icon Theme SVGs and their lookup table (assets/material-icons).
         assets.directories += "icon-assets"
     }
+    sourceSets.getByName("test") { kotlin.directories += "test" }
 }
 
 configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
@@ -62,5 +63,6 @@ dependencies {
     // 页面级返回统一走 NavigationEvent；共享 wrapper 的 API 同时供 app 与 feature 使用。
     api(libs.androidx.navigationevent.compose)
 
+    testImplementation("junit:junit:4.13.2")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

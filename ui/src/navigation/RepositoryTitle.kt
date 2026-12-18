@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -310,7 +311,11 @@ private fun SwitcherSearchField(
     val colors = GlasmioTheme.colors
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // The field is attached to the popup window only once it has had a frame.
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        focus.requestFocus()
+    }
     val shape = RoundedCornerShape(8.dp)
     Row(
         modifier

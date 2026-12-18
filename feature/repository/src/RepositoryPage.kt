@@ -51,6 +51,7 @@ import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageState
 import moe.yumeyuka.yumehub.ui.navigation.PageRefreshEffect
+import moe.yumeyuka.yumehub.ui.navigation.RepositoryTitle
 import moe.yumeyuka.yumehub.ui.platform.LocalPageLinkHandler
 import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriHandler
 import moe.yumeyuka.yumehub.ui.platform.rememberPageLinkHandler
@@ -301,6 +302,10 @@ fun RepositoryPage(
             showTitle = !overviewActions,
             // github.com puts the owner over the repository name in its header.
             smallTitle = if (overviewActions) "$currentOwner\n$currentName" else null,
+            repositoryTitle =
+                if (overviewActions) {
+                    RepositoryTitle(currentOwner, currentName, isFork = activeRepo?.fork == true)
+                } else null,
             onBack = {
                 if (host.backEnabled && !viewModel.navigateUp()) {
                     onExit()

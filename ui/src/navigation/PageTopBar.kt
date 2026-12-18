@@ -26,6 +26,8 @@ internal data class LargeTitleOptions(
     val trailing: (@Composable () -> Unit)? = null,
     val footer: (@Composable () -> Unit)? = null,
     val onClick: (() -> Unit)? = null,
+    /** Makes a two-line owner/repository small title tappable; see [RepositoryTitle]. */
+    val repositoryTitle: RepositoryTitle? = null,
 )
 
 /** 官方 Miuix 顶栏与大小标题联动，只适配原有返回和 Action 槽。 */

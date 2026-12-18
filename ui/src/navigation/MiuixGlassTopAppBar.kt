@@ -101,6 +101,7 @@ internal fun MiuixGlassTopAppBar(
             largeTitleTrailing = largeTitleOptions.trailing,
             largeTitleFooter = largeTitleOptions.footer,
             largeTitleOnClick = largeTitleOptions.onClick,
+            repositoryTitle = largeTitleOptions.repositoryTitle,
             actions = actions,
         )
     }

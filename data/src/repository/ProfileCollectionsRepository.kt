@@ -191,6 +191,45 @@ class ProfileCollectionsRepository(
         return result
     }
 
+    /**
+     * Repositories owned by [login], most recently pushed first, for the repository switcher.
+     * Reads at most [OwnerRepositoryPageLimit] pages of 100 so a huge account stays bounded.
+     */
+    suspend fun ownerRepositories(account: String, login: String): List<OwnerRepository> {
+        val session = GithubGraphQlSession(api, tokenStore, account)
+        val query =
+            "query OwnerRepositories(\u0024login: String!, \u0024first: Int!, \u0024after: String) { " +
+                "repositoryOwner(login: \u0024login) { repositories(first: \u0024first, " +
+                "after: \u0024after, ownerAffiliations: [OWNER], " +
+                "orderBy: {field: PUSHED_AT, direction: DESC}) { " +
+                "pageInfo { endCursor hasNextPage } nodes { name isFork isPrivate isArchived } } } }"
+        val result = mutableListOf<OwnerRepository>()
+        val seenCursors = mutableSetOf<String>()
+        var cursor: String? = null
+        var pageCount = 0
+        do {
+            val variables = buildJsonObject {
+                put("login", login)
+                put("first", 100)
+                if (cursor != null) put("after", cursor)
+            }
+            val page =
+                session.execute(query, variables).graphObject("repositoryOwner").graphObject("repositories")
+            result +=
+                page.graphNodes().map { node ->
+                    OwnerRepository(
+                        name = node.graphRequiredText("name"),
+                        isFork = node.graphText("isFork")?.toBooleanStrictOrNull() ?: false,
+                        isPrivate = node.graphText("isPrivate")?.toBooleanStrictOrNull() ?: false,
+                        isArchived = node.graphText("isArchived")?.toBooleanStrictOrNull() ?: false,
+                    )
+                }
+            cursor = page.graphCursor(cursor)
+            if (cursor != null && !seenCursors.add(cursor)) throw GithubPageException()
+        } while (cursor != null && ++pageCount < OwnerRepositoryPageLimit)
+        return result
+    }
+
     suspend fun createUserList(account: String, name: String): UserRepositoryList {
         val session = GithubGraphQlSession(api, tokenStore, account)
         val mutation =
@@ -424,6 +463,16 @@ private fun userRepositoryList(node: JsonObject): UserRepositoryList {
         itemCount = items.graphText("totalCount")?.toIntOrNull() ?: 0,
     )
 }
+
+/** A repository of one owner, with just what the repository switcher lists. */
+data class OwnerRepository(
+    val name: String,
+    val isFork: Boolean,
+    val isPrivate: Boolean,
+    val isArchived: Boolean,
+)
+
+private const val OwnerRepositoryPageLimit = 5
 
 internal const val RepoFields =
     "id databaseId name url description isPrivate isFork owner { __typename login avatarUrl } primaryLanguage { name } stargazerCount forkCount"

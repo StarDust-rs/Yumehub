@@ -22,6 +22,7 @@ import moe.yumeyuka.yumehub.ui.component.rememberPagingSlots
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
+import moe.yumeyuka.yumehub.ui.navigation.RepositoryTitle
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -93,6 +94,7 @@ fun WorkListPage(
             AppPage(
                 title = if (pullRequests) strings.Repository.PullRequests else strings.Repository.Issues,
                 smallTitle = "$owner\n$name",
+                repositoryTitle = RepositoryTitle(owner, name),
                 titleStyle =
                     GlasmioTheme.typography.headlineLarge.copy(
                         fontSize = 22.sp,

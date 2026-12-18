@@ -97,6 +97,7 @@ internal fun MiuixTopAppBarLayout(
     largeTitleTrailing: (@Composable () -> Unit)? = null,
     largeTitleFooter: (@Composable () -> Unit)? = null,
     largeTitleOnClick: (() -> Unit)? = null,
+    repositoryTitle: RepositoryTitle? = null,
     largeTitleBlurRadius: Dp = 0.dp,
 ) {
     val titleClip = remember { TopAppBarTitleClip() }
@@ -164,33 +165,37 @@ internal fun MiuixTopAppBarLayout(
                     .clipTopAppBarTitle(titleClip) { titleClip.titleOrigin }
                     .padding(horizontal = 8.dp),
             ) {
-                // A two-line title is the github.com "owner over repository" header.
-                val eyebrow = title.substringBefore('\n', missingDelimiterValue = "")
-                if (eyebrow.isNotEmpty()) {
+                if (repositoryTitle != null) {
+                    RepositoryHeaderTitle(repositoryTitle, nameColor = animatedTitleColor)
+                } else {
+                    // A two-line title is the github.com "owner over repository" header.
+                    val eyebrow = title.substringBefore('\n', missingDelimiterValue = "")
+                    if (eyebrow.isNotEmpty()) {
+                        MaterialText(
+                            text = eyebrow,
+                            color = GlasmioTheme.colors.secondaryContent,
+                            style =
+                                GlasmioTheme.typography.bodyLarge.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     MaterialText(
-                        text = eyebrow,
-                        color = GlasmioTheme.colors.secondaryContent,
+                        text = title.substringAfter('\n'),
+                        color = animatedTitleColor,
                         style =
                             GlasmioTheme.typography.bodyLarge.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
                             ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                MaterialText(
-                    text = title.substringAfter('\n'),
-                    color = animatedTitleColor,
-                    style =
-                        GlasmioTheme.typography.bodyLarge.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
             Box(
                 Modifier.layoutId("actionIcons").padding(end = actionIconPadding),

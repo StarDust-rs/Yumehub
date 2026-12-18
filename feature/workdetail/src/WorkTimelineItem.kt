@@ -39,7 +39,7 @@ import moe.yumeyuka.yumehub.ui.component.AppIcon
 import moe.yumeyuka.yumehub.ui.component.AppListRowDefaults
 import moe.yumeyuka.yumehub.ui.component.ReadingGroup
 import moe.yumeyuka.yumehub.ui.component.githubCard
-import moe.yumeyuka.yumehub.ui.component.linkedText
+import moe.yumeyuka.yumehub.ui.component.LinkedText
 import moe.yumeyuka.yumehub.ui.component.profileUrl
 import moe.yumeyuka.yumehub.ui.component.placeholders.ListRowPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
@@ -229,14 +229,16 @@ private fun TimelineCompactActivityRow(
         onClick = onClick,
         trailing = trailing,
     ) { modifier ->
-        Text(
-            linkedText(title, author to author?.let(::profileUrl)),
+        LinkedText(
+            text = title,
+            links = listOf(author to author?.let(::profileUrl)),
             modifier = modifier,
             textAlign = timelineTextAlignment(),
             style = GlasmioTheme.textStyles.footnote,
             color = GlasmioTheme.colors.content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            onTap = onClick,
         )
     }
 }
@@ -308,8 +310,9 @@ private fun TimelineEventRow(
         showTopSeparator = showTopSeparator,
         leading = { ActivityIcon(eventIcon(item.kind), eventTint(item)) },
     ) { modifier ->
-        Text(
-            text = linkedText(text, author to author?.let(::profileUrl)),
+        LinkedText(
+            text = text,
+            links = listOf(author to author?.let(::profileUrl)),
             modifier = modifier,
             textAlign = timelineTextAlignment(),
             style = GlasmioTheme.textStyles.footnote,

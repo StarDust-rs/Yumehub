@@ -1,9 +1,6 @@
 package moe.yumeyuka.yumehub.ui.component
 
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,6 +15,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -60,41 +58,13 @@ fun GithubLinkText(
     )
 }
 
-/**
- * [text] with each name in [links] (name to url, in reading order) tappable on its own, like the
- * author and repository inside a github.com list row.
- */
-@Composable
-fun linkedText(text: String, vararg links: Pair<String?, String?>): AnnotatedString {
-    val open = rememberPageLinkHandler()
-    return buildAnnotatedString {
-        append(text)
-        var from = 0
-        for ((name, url) in links) {
-            if (name.isNullOrEmpty() || url == null) continue
-            val start = text.indexOf(name, from)
-            if (start < 0) continue
-            from = start + name.length
-            addLink(
-                LinkAnnotation.Clickable(
-                    url,
-                    TextLinkStyles(SpanStyle(fontWeight = FontWeight.SemiBold)),
-                ) {
-                    open(url)
-                },
-                start,
-                from,
-            )
-        }
-    }
-}
-
 private class LinkSpan(val start: Int, val end: Int, val url: String)
 
 /**
- * Like [linkedText], for list rows: the names are bold and a tap on one opens its url, found by
- * hit-testing the text layout. Unlike [LinkAnnotation] it adds no link composables to every row.
- * A tap that misses every name goes to [onTap].
+ * [text] with each name in [links] (name to url, in reading order) bold and tappable on its own,
+ * like the author and repository in a github.com list row or timeline. A tap is matched to a name
+ * by hit-testing the text layout, so no link composables are added to every row. A tap that misses
+ * every name goes to [onTap].
  */
 @Composable
 fun LinkedText(
@@ -103,6 +73,9 @@ fun LinkedText(
     modifier: Modifier = Modifier,
     style: TextStyle,
     color: Color,
+    textAlign: TextAlign? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
     onTap: (() -> Unit)? = null,
 ) {
     val open = rememberPageLinkHandler()
@@ -139,6 +112,9 @@ fun LinkedText(
                 }
             },
         color = color,
+        textAlign = textAlign,
+        maxLines = maxLines,
+        overflow = overflow,
         style = style,
         onTextLayout = { layout[0] = it },
     )
